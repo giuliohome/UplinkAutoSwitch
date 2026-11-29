@@ -1079,7 +1079,8 @@ type FakeWorld(settings: Settings, startUptime: float) =
                         // What a real PC showed: while ICS shares a cable whose metric is not the
                         // automatic one, what is sent through the cable leaves by the route
                         // Windows prefers, the Wi-Fi. In the same subnet the Wi-Fi answers for
-                        // the cable; from another subnet nobody answers.
+                        // the cable; from another subnet nobody answers. With ICS off, or on
+                        // another connection, the cable is used as asked.
                         let leaks =
                             usbMetric <> AutomaticMetric
                             && List.contains usbName truePublic

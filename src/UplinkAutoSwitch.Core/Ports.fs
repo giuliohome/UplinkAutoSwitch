@@ -53,9 +53,8 @@ type IPorts =
     /// per name, in the order given.
     abstract Probe: names: string list -> (string * ProbeOutcome) list
 
-    /// True when the two connections have IPv4 addresses in the same subnet. Windows then
-    /// sends through whichever of the two it prefers, whatever interface a socket asks for:
-    /// a probe cannot tell them apart.
+    /// True when the two connections have IPv4 addresses in the same subnet: they reach the
+    /// Internet through the same network, and neither is an independent uplink for the other.
     abstract ShareIPv4Subnet: first: string * second: string -> bool
 
     /// The IPv4 interface metric of the connection, as it is now.

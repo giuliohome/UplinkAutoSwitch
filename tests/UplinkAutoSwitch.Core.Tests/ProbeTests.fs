@@ -306,9 +306,10 @@ let ``a Wi-Fi that stops answering gives the cable its metric back`` () =
 
 [<Fact>]
 let ``with cable and Wi-Fi in the same network nothing moves`` () =
-    // The home topology: both uplinks behind one router. Here a demoted cable would have its
-    // probe answered through the Wi-Fi (the simulated PC does that, as the real one did), and
-    // the metric would go up and down for ever.
+    // The home topology: both uplinks behind one router. The Wi-Fi is not an independent uplink:
+    // even when a fault shows on the cable only, there is nothing better to move to. Without
+    // this rule the simulated PC, like the real one, would have ICS answer the probe of the
+    // demoted cable through the Wi-Fi, and the metric would go up and down for ever.
     let sim = steadyProbing ()
     sim.World.SameSubnet <- true
     let mark = sim.Mark
@@ -324,7 +325,7 @@ let ``with cable and Wi-Fi in the same network nothing moves`` () =
     check
         sim
         (logged
-            (sprintf "ROUTE: %s and %s are on the same IPv4 network; the probe cannot tell them apart, nothing moves." usb wifi)
+            (sprintf "ROUTE: %s and %s are on the same IPv4 network: the Wi-Fi is not an independent uplink, nothing moves." usb wifi)
             events)
         "no line for the same network"
 

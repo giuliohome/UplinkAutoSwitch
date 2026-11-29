@@ -148,8 +148,8 @@ log and configuration. `--help` lists everything. The log is
   reserve.
 - The Internet probe only helps when the Wi-Fi is an **independent uplink** in another IPv4
   subnet. With cable and Wi-Fi in the same subnet (both behind one router) the service moves
-  nothing: Windows does not keep a socket on one of two interfaces of the same network, so the
-  probe could not tell them apart, and there is nothing better to move to. While the cable
+  nothing: the Wi-Fi is not an independent uplink there, and there is nothing better to move
+  to. While the cable
   is demoted the service changes the IPv4 interface metric of the wired connection, in the active
   store only: it puts the automatic metric back when the cable answers again, at `pause`, when
   the service stops and when it starts, and a restart of Windows clears it anyway. A metric set
