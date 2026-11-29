@@ -507,6 +507,12 @@ type FakePorts(log: string -> unit) =
                     ics <- IcsState.createListed [] [] topology
                     Ok changed)
 
+        member _.Probe(names: string list) : (string * ProbeOutcome) list =
+            names |> List.map (fun name -> name, ProbePassed)
+
+        member _.ShareIPv4Subnet(_first: string, _second: string) : bool = true
+        member _.ReadInterfaceMetric(_name: string) : Result<InterfaceMetric, string> = Ok AutomaticMetric
+        member _.SetInterfaceMetric(_name: string, _metric: InterfaceMetric) : Result<unit, string> = Ok()
         member _.LegacyControllerActive() : bool = false
 
         member _.GetMarker(name: string) : Result<string option, string> =
@@ -624,7 +630,11 @@ let sampleStatus: StatusSnapshot =
       WifiAdapter = "Not Present"
       Ssid = "HomeNet-0042"
       BootRepair = "none"
-      LastError = "" }
+      LastError = ""
+      Probe = "off"
+      CableProbe = "unknown"
+      WifiProbe = "unknown"
+      CableDemoted = false }
 
 // ---- files ---------------------------------------------------------------------------------
 

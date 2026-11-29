@@ -85,6 +85,49 @@ module IcsState =
     let describe (state: IcsState) =
         sprintf "public=[%s] private=[%s]" (String.Join(",", state.Public)) (String.Join(",", state.Private))
 
+/// The IPv4 interface metric of a connection (DESIGN.md, section 6.8).
+type InterfaceMetric =
+    /// Windows picks it from the speed of the link.
+    | AutomaticMetric
+    | ManualMetric of value: int
+
+module InterfaceMetric =
+    let text (metric: InterfaceMetric) =
+        match metric with
+        | AutomaticMetric -> "automatic"
+        | ManualMetric value -> string value
+
+/// How one Internet probe through one connection ended (DESIGN.md, section 6.8).
+type ProbeOutcome =
+    | ProbePassed
+    | ProbeFailed
+    /// The probe could not be sent: neither a pass nor a failure.
+    | ProbeNotSent of reason: string
+
+/// Where a probe connects: an IPv4 address and a TCP port, written "address:port".
+module ProbeTarget =
+    /// Only IPv4 literals: resolving a name is not tied to an interface.
+    let parse (text: string) : Result<Net.IPAddress * int, string> =
+        let value = if isNull text then "" else text.Trim()
+        let colon = value.LastIndexOf ':'
+
+        if colon <= 0 || colon = value.Length - 1 then
+            Error(sprintf "'%s' is not an IPv4 address with a port (a.b.c.d:port)" value)
+        else
+            let host = value.Substring(0, colon)
+            let portText = value.Substring(colon + 1)
+
+            match Net.IPAddress.TryParse host, Int32.TryParse portText with
+            | (true, address), (true, port) when
+                address.AddressFamily = Net.Sockets.AddressFamily.InterNetwork
+                // "1.1" also parses as an address: only the dotted form with four parts is one.
+                && address.ToString() = host
+                && port >= 1
+                && port <= 65535
+                ->
+                Ok(address, port)
+            | _ -> Error(sprintf "'%s' is not an IPv4 address with a port (a.b.c.d:port)" value)
+
 /// Names and thresholds. Times are in seconds. See DESIGN.md, section 4.
 type Settings =
     { UsbAdapter: string
@@ -122,7 +165,19 @@ type Settings =
       StateLogIntervalSeconds: float
       IcsStateLogIntervalSeconds: float
       PipeName: string
-      AllowedUserSids: string list }
+      AllowedUserSids: string list
+      /// The Internet probe of DESIGN.md, section 6.8. Off: nothing of that section happens.
+      ProbeEnabled: bool
+      /// IPv4 literals with a port, "a.b.c.d:port".
+      ProbeTargets: string list
+      ProbeIntervalSeconds: float
+      ProbeTimeoutSeconds: float
+      /// Failures in a row that make a verdict Failing.
+      ProbeFailCount: int
+      /// Passes in a row that make a verdict Passing.
+      ProbeRecoverCount: int
+      /// Interface metric of the cable while it is demoted.
+      DemotedMetric: int }
 
 module Settings =
     /// The keys that describe one PC: its three connections, its home network and its Wi-Fi
@@ -163,7 +218,14 @@ module Settings =
           StateLogIntervalSeconds = 60.0
           IcsStateLogIntervalSeconds = 600.0
           PipeName = "UplinkAutoSwitch"
-          AllowedUserSids = [] }
+          AllowedUserSids = []
+          ProbeEnabled = false
+          ProbeTargets = [ "1.1.1.1:443"; "8.8.8.8:443" ]
+          ProbeIntervalSeconds = 10.0
+          ProbeTimeoutSeconds = 3.0
+          ProbeFailCount = 3
+          ProbeRecoverCount = 3
+          DemotedMetric = 9000 }
 
     /// The machine keys that have no value yet, in the order of machineKeys; empty when every
     /// one is set. The engine cannot work until then: the service does not start, install
@@ -214,11 +276,37 @@ module Settings =
                 "LegacyHeartbeatSeconds", settings.LegacyHeartbeatSeconds
                 "LegacyCheckIntervalSeconds", settings.LegacyCheckIntervalSeconds
                 "StateLogIntervalSeconds", settings.StateLogIntervalSeconds
-                "IcsStateLogIntervalSeconds", settings.IcsStateLogIntervalSeconds ]
+                "IcsStateLogIntervalSeconds", settings.IcsStateLogIntervalSeconds
+                "ProbeIntervalSeconds", settings.ProbeIntervalSeconds
+                "ProbeTimeoutSeconds", settings.ProbeTimeoutSeconds ]
 
           for (key, value) in positive do
               if Double.IsNaN value || value <= 0.0 then
                   yield sprintf "%s must be greater than zero" key
 
           if settings.MaxAttempts < 1 then
-              yield "MaxAttempts must be at least 1" ]
+              yield "MaxAttempts must be at least 1"
+
+          // The probe (section 6.8). Checked also while it is off: a key that is wrong must not
+          // wait for the day the probe is turned on.
+          for target in settings.ProbeTargets do
+              match ProbeTarget.parse target with
+              | Ok _ -> ()
+              | Error problem -> yield sprintf "ProbeTargets: %s" problem
+
+          if settings.ProbeEnabled && List.isEmpty settings.ProbeTargets then
+              yield "ProbeTargets must name at least one target while ProbeEnabled is true"
+
+          if settings.ProbeTimeoutSeconds >= settings.ProbeIntervalSeconds then
+              yield "ProbeTimeoutSeconds must be less than ProbeIntervalSeconds"
+
+          if settings.ProbeFailCount < 1 then
+              yield "ProbeFailCount must be at least 1"
+
+          if settings.ProbeRecoverCount < 1 then
+              yield "ProbeRecoverCount must be at least 1"
+
+          // Above every metric Windows gives by itself (at most a few tens), or the demoted
+          // cable would still be preferred.
+          if settings.DemotedMetric < 1000 || settings.DemotedMetric > 9999 then
+              yield "DemotedMetric must be between 1000 and 9999" ]

@@ -25,6 +25,7 @@
     <Compile Include="IcsPortTests.fs" />
     <Compile Include="MarkerStoreTests.fs" />
     <Compile Include="LegacyTests.fs" />
+    <Compile Include="ProbeTests.fs" />
     <Compile Include="WindowsPortsTests.fs" />
     <Compile Include="SmokeTests.fs" />
   </ItemGroup>

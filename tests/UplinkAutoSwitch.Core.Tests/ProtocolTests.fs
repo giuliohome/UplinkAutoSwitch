@@ -40,7 +40,11 @@ let private sampleStatus: StatusSnapshot =
       WifiAdapter = "Up"
       Ssid = home
       BootRepair = "none"
-      LastError = "Enable:Wi-Fi 9: simulated" }
+      LastError = "Enable:Wi-Fi 9: simulated"
+      Probe = "off"
+      CableProbe = "unknown"
+      WifiProbe = "unknown"
+      CableDemoted = false }
 
 let private isError (result: Result<'T, string>) : bool =
     match result with

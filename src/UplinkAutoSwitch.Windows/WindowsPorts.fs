@@ -18,7 +18,9 @@ type SystemActions =
       RestartAdapter: string -> Result<unit, string>
       StartWlanService: unit -> Result<unit, string>
       /// profile, interface -> "exit=<code>; <text>". Bounded by its own time limit.
-      WlanConnect: string * string -> string }
+      WlanConnect: string * string -> string
+      /// Connection name and metric, in the active store. Bounded by its own time limit.
+      SetInterfaceMetric: string * InterfaceMetric -> Result<unit, string> }
 
 module SystemActions =
     /// The real actions: WMI, the service control manager and netsh. CHANGE THE SYSTEM.
@@ -32,7 +34,8 @@ module SystemActions =
           EnableAdapter = Wmi.enableNetAdapter inner
           RestartAdapter = Wmi.restartNetAdapter inner
           StartWlanService = (fun () -> Wlan.startService inner)
-          WlanConnect = (fun (profile, interfaceName) -> Wlan.connect timeout profile interfaceName) }
+          WlanConnect = (fun (profile, interfaceName) -> Wlan.connect timeout profile interfaceName)
+          SetInterfaceMetric = (fun (name, metric) -> Metric.set timeout name metric) }
 
 /// IPorts on Windows (DESIGN.md, section 11): native reads for what the engine observes at every
 /// tick, WMI, netsh and COM for what it changes.
@@ -185,9 +188,27 @@ type WindowsPorts
     let bounded (target: string) (what: string) (work: unit -> Result<unit, string>) : Result<unit, string> =
         attempt (fun () -> (gateFor target).Run(what, timeout, work))
 
+    /// The targets of the probe. Settings.validate rejects one that does not parse; this only
+    /// keeps the constructor from throwing on settings nobody validated.
+    let probeTargets =
+        settings.ProbeTargets
+        |> List.choose (fun text ->
+            match ProbeTarget.parse text with
+            | Ok target -> Some target
+            | Error _ -> None)
+
+    let probeTimeout =
+        let seconds = settings.ProbeTimeoutSeconds
+
+        if Double.IsNaN seconds || seconds <= 0.0 then
+            TimeSpan.FromSeconds Settings.defaults.ProbeTimeoutSeconds
+        else
+            TimeSpan.FromSeconds(min seconds 86400.0)
+
     let wifiDevice = "Wi-Fi device"
     let wlanService = "WLAN service"
     let adapter (name: string) = sprintf "adapter %s" name
+    let metricOf (name: string) = sprintf "metric of %s" name
 
     /// The log of the service, for lines that do not come from the engine.
     member _.LogFile: FileLog = log
@@ -263,6 +284,24 @@ type WindowsPorts
             attempt (fun () -> ics.Enable(publicName, privateName))
 
         member _.DisableIcsRaw() : Result<string list, string> = attempt ics.Disable
+
+        member _.Probe(names: string list) : (string * ProbeOutcome) list =
+            try
+                Probe.round probeTimeout probeTargets names
+            with error ->
+                names |> List.map (fun name -> name, ProbeNotSent(Errors.describe error))
+
+        member _.ShareIPv4Subnet(first: string, second: string) : bool =
+            // Not known is "the same": the engine then moves nothing.
+            observe (sprintf "ShareIPv4Subnet(%s, %s)" first second) true (fun () -> Ok(Probe.shareSubnet first second))
+
+        member _.ReadInterfaceMetric(name: string) : Result<InterfaceMetric, string> =
+            // Through a gate, as the other WMI calls: the connection to the provider has no time
+            // limit of its own, and the engine thread must not wait for it without one.
+            attempt (fun () -> (gateFor (metricOf name)).Run("read", timeout, (fun () -> Metric.read timeout name)))
+
+        member _.SetInterfaceMetric(name: string, metric: InterfaceMetric) : Result<unit, string> =
+            bounded (metricOf name) "set" (fun () -> act.SetInterfaceMetric(name, metric))
 
         member _.LegacyControllerActive() : bool =
             Legacy.controllerActive settings.LegacyLogPath settings.LegacyHeartbeatSeconds DateTime.UtcNow

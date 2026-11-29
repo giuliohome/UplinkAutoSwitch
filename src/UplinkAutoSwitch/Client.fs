@@ -88,7 +88,11 @@ module Client =
           sprintf "wifiAdapter: %s" status.WifiAdapter
           sprintf "ssid: %s" status.Ssid
           sprintf "bootRepair: %s" status.BootRepair
-          sprintf "lastError: %s" status.LastError ]
+          sprintf "lastError: %s" status.LastError
+          sprintf "probe: %s" status.Probe
+          sprintf "cableProbe: %s" status.CableProbe
+          sprintf "wifiProbe: %s" status.WifiProbe
+          sprintf "cableDemoted: %b" status.CableDemoted ]
         |> List.map (fun line -> line.TrimEnd())
 
     /// What is printed without --json: the message, the ICS roles the service read, the

@@ -82,7 +82,14 @@ type StatusSnapshot =
       WifiAdapter: string
       Ssid: string
       BootRepair: string
-      LastError: string }
+      LastError: string
+      /// The Internet probe (DESIGN.md, section 6.8): off | on
+      Probe: string
+      /// unknown | passing | failing
+      CableProbe: string
+      WifiProbe: string
+      /// The cable has the demoted metric and the Wi-Fi may take its place.
+      CableDemoted: bool }
 
 type Response =
     { Ok: bool
@@ -334,6 +341,10 @@ module Protocol =
         writer.WriteString("ssid", status.Ssid)
         writer.WriteString("bootRepair", status.BootRepair)
         writer.WriteString("lastError", status.LastError)
+        writer.WriteString("probe", status.Probe)
+        writer.WriteString("cableProbe", status.CableProbe)
+        writer.WriteString("wifiProbe", status.WifiProbe)
+        writer.WriteBoolean("cableDemoted", status.CableDemoted)
         writer.WriteEndObject()
 
     let private writeResponse (id: int option) (response: Response) : string =
@@ -404,7 +415,12 @@ module Protocol =
           WifiAdapter = text "wifiAdapter"
           Ssid = text "ssid"
           BootRepair = text "bootRepair"
-          LastError = text "lastError" }
+          LastError = text "lastError"
+          // Absent in the answer of a service older than 1.1.0: no probe there.
+          Probe = tryString element "probe" |> Option.defaultValue "off"
+          CableProbe = tryString element "cableProbe" |> Option.defaultValue "unknown"
+          WifiProbe = tryString element "wifiProbe" |> Option.defaultValue "unknown"
+          CableDemoted = flag "cableDemoted" }
 
     let decodeResponse (line: string) : Result<Response, string> =
         try

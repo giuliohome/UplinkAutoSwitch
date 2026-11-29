@@ -73,6 +73,9 @@ type FakeWorld(settings: Settings, startUptime: float) =
     // ---- cable ---------------------------------------------------------------------------
     let mutable usbState = Up
     let mutable usbGateway = true
+    let mutable usbInternet = true
+    let mutable usbMetric = AutomaticMetric
+    let mutable sameSubnet = false
 
     // ---- private side (towards the second router) -----------------------------------------------
     let mutable privateLink = true
@@ -94,6 +97,7 @@ type FakeWorld(settings: Settings, startUptime: float) =
     let mutable associationDelay = 4.0
     let mutable autoAssociate: string option = None
     let mutable wifiGateway = true
+    let mutable wifiInternet = true
     let mutable wlanService = true
     let mutable wlanConnectOutcome: string option = None
 
@@ -175,7 +179,11 @@ type FakeWorld(settings: Settings, startUptime: float) =
                     [ usbName; wifiName; privateName ]
                     |> List.filter (fun name -> not (List.contains name listed))
                   LegacyActive = legacyActive
-                  Markers = markerSnapshot }
+                  Markers = markerSnapshot
+                  UsbInternet = usbInternet
+                  WifiInternet = wifiInternet
+                  UsbMetric = usbMetric
+                  SameSubnet = sameSubnet }
 
             truthCache <- Some fresh
             fresh
@@ -507,6 +515,35 @@ type FakeWorld(settings: Settings, startUptime: float) =
                     change (sprintf "%s gateway %b" usbName value)
                     usbGateway <- value)
 
+    /// Whether the Internet answers through the cable: apart from link and gateway, as when the
+    /// router behind the cable has lost its own access.
+    member _.UsbInternet
+        with get (): bool = lock sync (fun () -> usbInternet)
+        and set (value: bool) =
+            lock sync (fun () ->
+                if value <> usbInternet then
+                    change (sprintf "%s Internet access %b" usbName value)
+                    usbInternet <- value)
+
+    /// Cable and Wi-Fi are in the same IPv4 subnet, as when both go to the same home router.
+    /// False by default: the Wi-Fi is an independent uplink.
+    member _.SameSubnet
+        with get (): bool = lock sync (fun () -> sameSubnet)
+        and set (value: bool) =
+            lock sync (fun () ->
+                if value <> sameSubnet then
+                    change (sprintf "cable and Wi-Fi in the same subnet: %b" value)
+                    sameSubnet <- value)
+
+    /// The interface metric of the cable. Setting it here is somebody else's hand.
+    member _.UsbMetric
+        with get (): InterfaceMetric = lock sync (fun () -> usbMetric)
+        and set (value: InterfaceMetric) =
+            lock sync (fun () ->
+                if value <> usbMetric then
+                    change (sprintf "%s metric %s" usbName (InterfaceMetric.text value))
+                    usbMetric <- value)
+
     // ---- private side ----------------------------------------------------------------------
 
     /// True while the second router is plugged into the private adapter.
@@ -633,6 +670,15 @@ type FakeWorld(settings: Settings, startUptime: float) =
                 if value <> wifiGateway then
                     change (sprintf "%s gateway %b" wifiName value)
                     wifiGateway <- value)
+
+    /// Whether the Internet answers through the Wi-Fi, apart from association and gateway.
+    member _.WifiInternet
+        with get (): bool = lock sync (fun () -> wifiInternet)
+        and set (value: bool) =
+            lock sync (fun () ->
+                if value <> wifiInternet then
+                    change (sprintf "%s Internet access %b" wifiName value)
+                    wifiInternet <- value)
 
     member _.WlanService
         with get (): bool = lock sync (fun () -> wlanService)
@@ -836,7 +882,8 @@ type FakeWorld(settings: Settings, startUptime: float) =
     // ---- reboot ----------------------------------------------------------------------------
 
     /// Windows restarts: the markers vanish, uptime starts again from the given value, the Wi-Fi
-    /// loses its association. The ICS roles and the state of the Wi-Fi device stay as they were.
+    /// loses its association, a metric set in the active store is gone. The ICS roles and the
+    /// state of the Wi-Fi device stay as they were.
     member _.Reboot(uptime: float) : unit =
         lock sync (fun () ->
             record Rebooted |> ignore
@@ -848,6 +895,7 @@ type FakeWorld(settings: Settings, startUptime: float) =
             driverReadyAt <- Double.NegativeInfinity
             linkUpAt <- Double.NegativeInfinity
             wlanService <- true
+            usbMetric <- AutomaticMetric
             dropAssociation ()
 
             match autoAssociate with
@@ -1004,6 +1052,73 @@ type FakeWorld(settings: Settings, startUptime: float) =
                     | Ok names -> Returned, sprintf "Ok [%s]" (String.Join(", ", names)), Names names
                     | Error message -> ReturnedError, "Error: " + message, NoValue)
                 disableIcs
+
+        member _.Probe(names: string list) : (string * ProbeOutcome) list =
+            invoke
+                PortNames.Probe
+                names
+                None
+                (fun outcomes ->
+                    let text =
+                        outcomes
+                        |> List.map (fun (name, outcome) ->
+                            match outcome with
+                            | ProbePassed -> sprintf "%s pass" name
+                            | ProbeFailed -> sprintf "%s fail" name
+                            | ProbeNotSent reason -> sprintf "%s not sent (%s)" name reason)
+
+                    Returned, String.Join("; ", text), Probes outcomes)
+                (fun () ->
+                    names
+                    |> List.map (fun name ->
+                        let reaches (state: AdapterState) (gateway: bool) (internet: bool) =
+                            if state <> Up then ProbeNotSent "the connection is not up"
+                            elif gateway && internet then ProbePassed
+                            else ProbeFailed
+
+                        // What a real PC showed: while ICS shares a cable whose metric is not the
+                        // automatic one, what is sent through the cable leaves by the route
+                        // Windows prefers, the Wi-Fi. In the same subnet the Wi-Fi answers for
+                        // the cable; from another subnet nobody answers.
+                        let leaks =
+                            usbMetric <> AutomaticMetric
+                            && List.contains usbName truePublic
+                            && wifiAdapterState () = Up
+
+                        if name = usbName && leaks then
+                            name, (if sameSubnet && wifiGateway && wifiInternet then ProbePassed else ProbeFailed)
+                        elif name = usbName then
+                            name, reaches usbState usbGateway usbInternet
+                        elif name = wifiName then name, reaches (wifiAdapterState ()) wifiGateway wifiInternet
+                        else name, ProbeNotSent "no such connection"))
+
+        member _.ShareIPv4Subnet(first: string, second: string) : bool =
+            invoke PortNames.ShareIPv4Subnet [ first; second ] None flagResult (fun () ->
+                sameSubnet && Set.ofList [ first; second ] = Set.ofList [ usbName; wifiName ])
+
+        member _.ReadInterfaceMetric(name: string) : Result<InterfaceMetric, string> =
+            invoke
+                PortNames.ReadInterfaceMetric
+                [ name ]
+                (Some failed)
+                (fun result ->
+                    match result with
+                    | Ok metric -> Returned, "Ok " + InterfaceMetric.text metric, Metric metric
+                    | Error message -> ReturnedError, "Error: " + message, NoValue)
+                (fun () ->
+                    if name = usbName then
+                        Ok usbMetric
+                    else
+                        Error(sprintf "the metric of %s is not simulated" name))
+
+        member _.SetInterfaceMetric(name: string, metric: InterfaceMetric) : Result<unit, string> =
+            invoke PortNames.SetInterfaceMetric [ name; InterfaceMetric.text metric ] (Some failed) unitResult (fun () ->
+                if name = usbName then
+                    usbMetric <- metric
+                    touch ()
+                    Ok()
+                else
+                    Error(sprintf "the metric of %s is not simulated" name))
 
         member _.LegacyControllerActive() : bool =
             invoke PortNames.LegacyControllerActive [] None flagResult (fun () -> legacyActive)

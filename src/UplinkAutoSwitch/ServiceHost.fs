@@ -299,6 +299,13 @@ type EchoPorts(inner: IPorts, echo: string -> unit) =
             inner.EnableIcsRaw(publicName, privateName)
 
         member _.DisableIcsRaw() : Result<string list, string> = inner.DisableIcsRaw()
+        member _.Probe(names: string list) : (string * ProbeOutcome) list = inner.Probe names
+        member _.ShareIPv4Subnet(first: string, second: string) : bool = inner.ShareIPv4Subnet(first, second)
+        member _.ReadInterfaceMetric(name: string) : Result<InterfaceMetric, string> = inner.ReadInterfaceMetric name
+
+        member _.SetInterfaceMetric(name: string, metric: InterfaceMetric) : Result<unit, string> =
+            inner.SetInterfaceMetric(name, metric)
+
         member _.LegacyControllerActive() : bool = inner.LegacyControllerActive()
         member _.GetMarker(name: string) : Result<string option, string> = inner.GetMarker name
         member _.SetMarker(name: string, value: string) : Result<unit, string> = inner.SetMarker(name, value)

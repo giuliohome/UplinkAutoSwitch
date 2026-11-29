@@ -21,6 +21,8 @@
     <Compile Include="IcsPort.fs" />
     <Compile Include="Markers.fs" />
     <Compile Include="Legacy.fs" />
+    <Compile Include="Probe.fs" />
+    <Compile Include="Metric.fs" />
     <Compile Include="WindowsPorts.fs" />
   </ItemGroup>
 

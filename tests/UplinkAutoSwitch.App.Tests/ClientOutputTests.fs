@@ -253,7 +253,11 @@ let ``readable: status prints every field of the snapshot`` () =
           "wifiAdapter: Not Present"
           "ssid: HomeNet-0042"
           "bootRepair: none"
-          "lastError:" ],
+          "lastError:"
+          "probe: off"
+          "cableProbe: unknown"
+          "wifiProbe: unknown"
+          "cableDemoted: false" ],
         Client.readable Status (Answered response)
     )
 

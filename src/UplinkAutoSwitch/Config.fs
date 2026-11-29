@@ -153,7 +153,14 @@ module Config =
           "StateLogIntervalSeconds", Seconds(fun (s: Settings) v -> { s with StateLogIntervalSeconds = v })
           "IcsStateLogIntervalSeconds", Seconds(fun (s: Settings) v -> { s with IcsStateLogIntervalSeconds = v })
           "PipeName", Text(fun (s: Settings) v -> { s with PipeName = v })
-          "AllowedUserSids", Texts(fun (s: Settings) v -> { s with AllowedUserSids = v }) ]
+          "AllowedUserSids", Texts(fun (s: Settings) v -> { s with AllowedUserSids = v })
+          "ProbeEnabled", Flag(fun (s: Settings) v -> { s with ProbeEnabled = v })
+          "ProbeTargets", Texts(fun (s: Settings) v -> { s with ProbeTargets = v })
+          "ProbeIntervalSeconds", Seconds(fun (s: Settings) v -> { s with ProbeIntervalSeconds = v })
+          "ProbeTimeoutSeconds", Seconds(fun (s: Settings) v -> { s with ProbeTimeoutSeconds = v })
+          "ProbeFailCount", Whole(fun (s: Settings) v -> { s with ProbeFailCount = v })
+          "ProbeRecoverCount", Whole(fun (s: Settings) v -> { s with ProbeRecoverCount = v })
+          "DemotedMetric", Whole(fun (s: Settings) v -> { s with DemotedMetric = v }) ]
 
     /// The keys the section may contain: one for each field of UplinkAutoSwitch.Settings.
     let keys: string list = fields |> List.map fst

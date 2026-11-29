@@ -661,6 +661,22 @@ type private TracingPorts(trace: LineCapture) =
             trace.Write "DisableIcsRaw"
             Ok [ "a"; "b" ]
 
+        member _.Probe(names: string list) : (string * ProbeOutcome) list =
+            trace.Write(sprintf "Probe %s" (String.Join(",", names)))
+            names |> List.map (fun name -> name, ProbeFailed)
+
+        member _.ShareIPv4Subnet(first: string, second: string) : bool =
+            trace.Write(sprintf "ShareIPv4Subnet %s %s" first second)
+            true
+
+        member _.ReadInterfaceMetric(name: string) : Result<InterfaceMetric, string> =
+            trace.Write(sprintf "ReadInterfaceMetric %s" name)
+            Ok(ManualMetric 25)
+
+        member _.SetInterfaceMetric(name: string, metric: InterfaceMetric) : Result<unit, string> =
+            trace.Write(sprintf "SetInterfaceMetric %s %s" name (InterfaceMetric.text metric))
+            Error "metric refused"
+
         member _.LegacyControllerActive() : bool =
             trace.Write "LegacyControllerActive"
             true
@@ -700,6 +716,10 @@ let ``the ports of a console run hand every call on unchanged and echo only the 
     Assert.Equal(Ok(IcsState.create [ "a" ] [ "b" ]), ports.ReadIcs())
     Assert.Equal(Error "enable ICS refused", ports.EnableIcsRaw("usb", "inside"))
     Assert.Equal(Ok [ "a"; "b" ], ports.DisableIcsRaw())
+    Assert.Equal<(string * ProbeOutcome) list>([ "usb", ProbeFailed ], ports.Probe [ "usb" ])
+    Assert.True(ports.ShareIPv4Subnet("usb", "wifi"))
+    Assert.Equal(Ok(ManualMetric 25), ports.ReadInterfaceMetric "usb")
+    Assert.Equal(Error "metric refused", ports.SetInterfaceMetric("usb", AutomaticMetric))
     Assert.True(ports.LegacyControllerActive())
     Assert.Equal(Ok(Some "value"), ports.GetMarker "ManualOff")
     Assert.Equal(Error "set refused", ports.SetMarker("ManualOff", "1"))
@@ -722,6 +742,10 @@ let ``the ports of a console run hand every call on unchanged and echo only the 
           "ReadIcs"
           "EnableIcsRaw usb inside"
           "DisableIcsRaw"
+          "Probe usb"
+          "ShareIPv4Subnet usb wifi"
+          "ReadInterfaceMetric usb"
+          "SetInterfaceMetric usb automatic"
           "LegacyControllerActive"
           "GetMarker ManualOff"
           "SetMarker ManualOff 1"
@@ -735,7 +759,7 @@ let ``the ports of a console run hand every call on unchanged and echo only the 
 [<Fact>]
 let ``the ports of a console run cover every member of the ports, and an echo that fails does not fail the log`` () =
     // One line of the trace above for every member: a member added to IPorts must be added there.
-    Assert.Equal(20, typeof<IPorts>.GetMethods().Length)
+    Assert.Equal(24, typeof<IPorts>.GetMethods().Length)
     let trace = LineCapture()
     let ports = EchoPorts(TracingPorts trace, (fun _ -> failwith "the console is gone")) :> IPorts
     ports.Log "still logged"

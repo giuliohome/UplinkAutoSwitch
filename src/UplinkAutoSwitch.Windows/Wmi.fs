@@ -109,7 +109,7 @@ module Wmi =
 
     /// All the privileges of the caller are enabled for the calls made through the scope, so that
     /// a privilege the token holds but keeps disabled cannot make a provider refuse a change.
-    let private connect (path: string) : ManagementScope =
+    let connect (path: string) : ManagementScope =
         let options = ConnectionOptions()
         options.EnablePrivileges <- true
         let scope = ManagementScope(path, options)

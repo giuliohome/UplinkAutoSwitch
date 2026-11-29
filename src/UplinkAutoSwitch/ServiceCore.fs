@@ -179,6 +179,14 @@ type ServiceCore(ports: IPorts, options: ServiceCoreOptions, log: string -> unit
     member _.Stop(pipeLimit: TimeSpan, engineLimit: TimeSpan) : bool =
         stopWatchdog ()
         let served = server.Stop pipeLimit
+        // Before the engine thread ends. After a shutdown notice of Windows this does nothing.
+        if not (runner.Stopping engineLimit) then
+            say (
+                sprintf
+                    "ENGINE: the engine did not finish its last step within %g s: if the metric of the cable was demoted, the next start of the service restores it."
+                    engineLimit.TotalSeconds
+            )
+
         let ended = runner.Stop engineLimit
 
         if not ended then
