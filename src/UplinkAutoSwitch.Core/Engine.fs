@@ -999,13 +999,13 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                         true
 
                 if sameNetwork then
-                    // Cable and Wi-Fi behind the same network: a socket cannot be kept on one of
-                    // them, so once the cable is demoted its probe would be answered through the
-                    // Wi-Fi. There is nothing better to move to anyway.
+                    // Cable and Wi-Fi behind the same network: the Wi-Fi is not an independent
+                    // uplink, and there is nothing better to move to. Whatever the probes say
+                    // (a fault of one path only is not one of the Internet access), nothing moves.
                     logState
                         "route"
                         (sprintf
-                            "ROUTE: %s and %s are on the same IPv4 network; the probe cannot tell them apart, nothing moves."
+                            "ROUTE: %s and %s are on the same IPv4 network: the Wi-Fi is not an independent uplink, nothing moves."
                             usbName
                             wifiName)
                 else

@@ -437,18 +437,26 @@ a public address completed in about 10 ms; set to a connection whose link was do
 at once with "network unreachable" instead of leaving through the working one; on an
 interface whose device is disabled the option itself is refused.
 
-**Two cases in which the option does not hold**, both seen on the development PC with the
-cable demoted (below) and both handled by the rules of this section:
+**One case in which the option does not hold: ICS sharing a demoted cable.** While the cable
+is the public side of ICS and its metric is the demoted one (below), what is sent through the
+cable leaves by the route Windows prefers, the Wi-Fi, whatever interface the socket asks for.
+Measured on the development PC, 100 connections tied to the cable each time, counting the
+packets each adapter sent (cable and Wi-Fi in the same subnet):
 
-- **cable and Wi-Fi in the same IPv4 subnet** (both behind one router). Windows then sends
-  through whichever of the two it prefers, whatever interface the socket asks for: of 150
-  connections tied to the demoted cable, 2 packets left through the cable and 610 through the
-  Wi-Fi. The probe of the cable was answered through the Wi-Fi, the cable looked good again,
-  and the metric went up and down every 100 seconds;
-- **ICS still sharing the cable**, with the Wi-Fi in another subnet. Connections tied to the
-  demoted cable got no answer for as long as the cable was the public side of ICS, and were
-  sent through the cable again (and stopped there by a firewall rule on the cable, the
-  simulated fault) as soon as ICS had moved to the Wi-Fi.
+| ICS | Metric of the cable | Packets sent by the cable | by the Wi-Fi |
+|---|---|---|---|
+| off | automatic | 409 | 0 |
+| off | 9000 | 406 | 3 |
+| cable is the public side | automatic | 419 | 0 |
+| cable is the public side | 9000 | 0 | 509 |
+
+With ICS off the option holds, in the same subnet too, as the documentation of Windows says.
+With ICS on the demoted cable it does not: in the same subnet the Wi-Fi answered for the
+cable, which looked good again, and the first version of this section made the metric go up
+and down every 100 seconds; with the Wi-Fi in another subnet (a phone hotspot) the
+connections tied to the cable got no answer until ICS had moved to the Wi-Fi, and were sent
+through the cable again from then on. The rule that follows from it is in *Verdict*: a
+demoted cable is not probed while ICS still shares it.
 
 #### Verdict
 
@@ -518,10 +526,10 @@ Wi-Fi. A cable that is Up and does not work would keep the default route, for th
 what ICS forwards: moving ICS alone would change nothing.
 
 **Not in the same network.** When the cable and the Wi-Fi have IPv4 addresses in the same
-subnet the cable is never demoted: the probe cannot tell the two apart (above), and behind
-one router there is nothing better to move to anyway. The Wi-Fi stays on as a reserve, and
-the line is
-`ROUTE: Ethernet_Uplink and Wi-Fi 9 are on the same IPv4 network; the probe cannot tell them apart, nothing moves.`
+subnet the cable is never demoted: the Wi-Fi is not an independent uplink there, and behind
+one router there is nothing better to move to. The Wi-Fi stays on as a reserve, and the line
+is
+`ROUTE: Ethernet_Uplink and Wi-Fi 9 are on the same IPv4 network: the Wi-Fi is not an independent uplink, nothing moves.`
 A subnet that cannot be read counts as the same.
 
 Otherwise, when the link of the cable is Up, its verdict is `Failing` and the Wi-Fi is Up on
@@ -954,8 +962,10 @@ real PC, as SYSTEM:
     in session 0; the demotion in the active store, which moved the default route at once;
     with the Wi-Fi on a phone hotspot, the whole sequence there (cable `Failing`, Wi-Fi
     `Passing`, demotion, ICS to the Wi-Fi 180 seconds after the last good moment of the
-    cable) and back; and the two cases of §6.8 in which a socket is not kept on its interface;
-  - not tried: a cable whose Internet access is really lost; a demoted cable with ICS off
-    (nothing is plugged into the private side); that the demotion is gone after a restart of
+    cable) and back; and from which adapter the connections tied to the cable leave, with ICS
+    off and on, at both metrics (the table of §6.8);
+  - not tried: a cable whose Internet access is really lost; a demoted cable in the same
+    subnet as a Wi-Fi that is the public side of ICS (the rule of the same network keeps the
+    service out of that state); that the demotion is gone after a restart of
     Windows; other versions of Windows and other drivers;
 - the delivery of the shutdown notice of Windows and the restart after a fatal error.
