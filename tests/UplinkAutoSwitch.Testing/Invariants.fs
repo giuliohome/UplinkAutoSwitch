@@ -5,7 +5,7 @@ open UplinkAutoSwitch
 
 /// One place of a trace where an invariant of DESIGN.md, section 14, does not hold.
 type Violation =
-    { /// "I1" .. "I11", or the name of one of the extra checks.
+    { /// "I1" .. "I14", or the name of one of the extra checks.
       Invariant: string
       /// Position in the trace of the event that breaks it.
       Seq: int
@@ -571,6 +571,13 @@ module Invariants =
             match event.Body with
             | Port call when call.Name = PortNames.LegacyControllerActive && call.Result <> Returned ->
                 legacyCheckBroken <- true
+            // Giving the cable its automatic metric back is the one thing an engine does when it
+            // stops acting (DESIGN.md, section 6.8).
+            | Port call when
+                call.Name = PortNames.SetInterfaceMetric
+                && call.Args = [ settings.UsbAdapter; InterfaceMetric.text AutomaticMetric ]
+                ->
+                ()
             | Port call when call.Kind = SystemAction && Scope.isTick event.Scope ->
                 let reasons =
                     [ if state.Passive then
@@ -606,13 +613,188 @@ module Invariants =
 
         List.ofSeq found
 
+    // ---- the probes, as the trace shows them (DESIGN.md, section 6.8) ---------------------------
+
+    /// The outcomes of the probes of one connection in this event, when it is a round of probes.
+    let private probeOutcomes (name: string) (event: TraceEvent) : ProbeOutcome list =
+        match event.Body with
+        | Port call when call.Name = PortNames.Probe ->
+            match call.Value with
+            | Probes outcomes -> outcomes |> List.filter (fun (probed, _) -> probed = name) |> List.map snd
+            | _ -> []
+        | _ -> []
+
+    /// For every event, whether an engine that knows nothing of the probes before it begins
+    /// there: one that starts, one that is paused (also when no tick sees the pause), or one
+    /// that becomes active again after a pause or the passive state.
+    let private forgetsProbes (events: TraceEvent array) (states: ModelState array) : bool array =
+        events
+        |> Array.mapi (fun index event ->
+            match event.Body with
+            | EngineStarting _
+            | Rebooted -> true
+            | RequestEnd(_, _, _, _, Pause, Some answer) when answer.Ok -> true
+            | _ -> index > 0 && Model.activeSince states.[index] <> Model.activeSince states.[index - 1])
+
+    /// For every event, whether the probes before it make the verdict of the cable Failing.
+    /// The rule is the one of the engine (ProbeRules.judge): the outcomes in a row are those of
+    /// the probes that were sent, across the drops of the link.
+    let private cableFailing (settings: Settings) (events: TraceEvent array) (states: ModelState array) : bool array =
+        let forgets = forgetsProbes events states
+        let mutable verdict = NoVerdict
+        let mutable run = 0
+
+        events
+        |> Array.mapi (fun index event ->
+            let before = verdict = Failing
+
+            if forgets.[index] then
+                verdict <- NoVerdict
+                run <- 0
+
+            for outcome in probeOutcomes settings.UsbAdapter event do
+                let next, count = ProbeRules.judge settings (verdict, run) outcome
+                verdict <- next
+                run <- count
+
+            before)
+
+    /// For every event, whether the probes before it make the verdict of the Wi-Fi Passing. The
+    /// verdict is forgotten whenever the Wi-Fi is not on the home network, and whenever the
+    /// verdict of the cable is not Failing (section 6.8).
+    let private wifiPassing
+        (settings: Settings)
+        (events: TraceEvent array)
+        (states: ModelState array)
+        (failing: bool array)
+        : bool array =
+        let forgets = forgetsProbes events states
+        let mutable verdict = NoVerdict
+        let mutable run = 0
+
+        events
+        |> Array.mapi (fun index event ->
+            if forgets.[index] || event.Truth.Ssid <> settings.HomeSsid || not failing.[index] then
+                verdict <- NoVerdict
+                run <- 0
+
+            let before = verdict = Passing
+
+            for outcome in probeOutcomes settings.WifiAdapter event do
+                let next, count = ProbeRules.judge settings (verdict, run) outcome
+                verdict <- next
+                run <- count
+
+            before)
+
+    /// What the engine last read as the state of a connection in the same call into it.
+    let private lastSeenState (name: string) (events: TraceEvent array) (index: int) : AdapterState option =
+        let scope = events.[index].Scope
+        let mutable found = None
+        let mutable at = index - 1
+
+        while found.IsNone && at >= 0 && events.[at].Scope = scope do
+            match events.[at].Body with
+            | Port call when call.Name = PortNames.AdapterState && firstArgument call = name ->
+                match call.Value with
+                | Adapter state -> found <- Some state
+                | _ -> ()
+            | _ -> ()
+
+            at <- at - 1
+
+        found
+
+    // ---- I12 ----------------------------------------------------------------------------------
+
+    /// I12: with the probe off no probe is sent and no metric is read or changed.
+    let i12 (settings: Settings) (events: TraceEvent array) : Violation list =
+        if settings.ProbeEnabled then
+            []
+        else
+            [ for event in events do
+                  match event.Body with
+                  | Port call when
+                      call.Name = PortNames.Probe
+                      || call.Name = PortNames.ShareIPv4Subnet
+                      || call.Name = PortNames.ReadInterfaceMetric
+                      || call.Name = PortNames.SetInterfaceMetric
+                      ->
+                      yield violation "I12" event (sprintf "%s although the probe is off" (Trace.callText call))
+                  | _ -> () ]
+
+    // ---- I13 ----------------------------------------------------------------------------------
+
+    /// I13: the cable is demoted only in a tick in which its link is Up, its verdict is Failing
+    /// and the Wi-Fi is on the home network with the verdict Passing.
+    let i13 (settings: Settings) (events: TraceEvent array) : Violation list =
+        let states = Model.states settings events
+        let failing = cableFailing settings events states
+        let passing = wifiPassing settings events states failing
+        let found = ResizeArray<Violation>()
+
+        for index in 0 .. events.Length - 1 do
+            let event = events.[index]
+
+            match event.Body with
+            | Port call when
+                call.Name = PortNames.SetInterfaceMetric
+                && call.Args <> [ settings.UsbAdapter; InterfaceMetric.text AutomaticMetric ]
+                ->
+                let complain (message: string) =
+                    found.Add(violation "I13" event (sprintf "%s %s" (Trace.callText call) message))
+
+                if firstArgument call <> settings.UsbAdapter then
+                    complain "changes the metric of a connection that is not the cable"
+
+                if not (Scope.isTick event.Scope) then
+                    complain "outside a tick"
+
+                if lastSeenState settings.UsbAdapter events index <> Some Up then
+                    complain "in a call in which the engine did not see the link of the cable Up"
+
+                if not failing.[index] then
+                    complain "although the probes do not make the cable Failing"
+
+                if not passing.[index] then
+                    complain "although the probes do not make the Wi-Fi Passing on the home network"
+            | _ -> ()
+
+        List.ofSeq found
+
+    // ---- I14 ----------------------------------------------------------------------------------
+
+    /// I14: no activation decided by the engine has the Wi-Fi as its source while the link of
+    /// the cable is Up, unless the cable is demoted.
+    let i14 (settings: Settings) (events: TraceEvent array) : Violation list =
+        [ for index in 0 .. events.Length - 1 do
+              let event = events.[index]
+
+              match event.Body with
+              | Port call when
+                  call.Name = PortNames.EnableIcsRaw
+                  && Scope.isTick event.Scope
+                  && firstArgument call = settings.WifiAdapter
+                  && lastSeenState settings.UsbAdapter events index = Some Up
+                  && event.Truth.UsbMetric <> ManualMetric settings.DemotedMetric
+                  ->
+                  yield
+                      violation
+                          "I14"
+                          event
+                          (sprintf
+                              "ICS enabled on %s in a tick that saw the link of the cable Up, and the cable is not demoted"
+                              settings.WifiAdapter)
+              | _ -> () ]
+
     // ---- I9 -----------------------------------------------------------------------------------
 
-    /// I9: no activation decided by the engine has the Wi-Fi as source if the link of the cable
-    /// was seen Up in the last UplinkSwitchDelaySeconds, or if the engine has been active for
-    /// less than that.
+    /// I9: no activation decided by the engine has the Wi-Fi as source if the cable was seen
+    /// good in the last UplinkSwitchDelaySeconds, or if the engine has been active for less than
+    /// that. Good: the link Up and, with the probe on, a verdict that is not Failing (6.8).
     let private i9With (settings: Settings) (events: TraceEvent array) (states: ModelState array) : Violation list =
         let found = ResizeArray<Violation>()
+        let failing = cableFailing settings events states
         let delay = settings.UplinkSwitchDelaySeconds
         let mutable lastUp: float option = None
 
@@ -629,6 +811,7 @@ module Invariants =
                 && inTick
                 && firstArgument call = settings.UsbAdapter
                 && call.Value = Adapter Up
+                && not failing.[index]
                 ->
                 lastUp <- Some state.TickStartedAt
             | Port call when call.Name = PortNames.EnableIcsRaw && inTick && firstArgument call = settings.WifiAdapter ->
@@ -641,7 +824,7 @@ module Invariants =
                             "I9"
                             event
                             (sprintf
-                                "ICS enabled on %s only %.0f s after the link of the cable was last seen Up (needs %g s)"
+                                "ICS enabled on %s only %.0f s after the cable was last seen good (needs %g s)"
                                 settings.WifiAdapter
                                 (now - seen)
                                 delay)
@@ -788,11 +971,13 @@ module Invariants =
 
     // ---- I11 ----------------------------------------------------------------------------------
 
-    /// I11: no DisableWifiDevice until the link of the cable has been Up for WifiOffDelaySeconds
-    /// without a break, as the ticks saw it, counted at the earliest from the start of the engine
-    /// or from its last return to activity.
+    /// I11: no DisableWifiDevice until the cable has been good for WifiOffDelaySeconds without a
+    /// break, as the ticks saw it, counted at the earliest from the start of the engine or from
+    /// its last return to activity. Good: the link Up and, with the probe on, a verdict that is
+    /// not Failing (section 6.8).
     let private i11With (settings: Settings) (events: TraceEvent array) (states: ModelState array) : Violation list =
         let found = ResizeArray<Violation>()
+        let failing = cableFailing settings events states
         let mutable upSince: float option = None
         let mutable seen = false
 
@@ -813,7 +998,7 @@ module Invariants =
                 ->
                 seen <- true
 
-                if call.Value <> Adapter Up then upSince <- None
+                if call.Value <> Adapter Up || failing.[index] then upSince <- None
                 elif upSince.IsNone then upSince <- Some state.TickStartedAt
             | TickEnd _ ->
                 // A tick that did not look at the cable because the engine was not acting breaks
@@ -831,12 +1016,12 @@ module Invariants =
                             "I11"
                             event
                             (sprintf
-                                "DisableWifiDevice when the ticks had seen the cable Up for only %.0f s (needs %g s)"
+                                "DisableWifiDevice when the ticks had seen the cable good for only %.0f s (needs %g s)"
                                 (now - since)
                                 settings.WifiOffDelaySeconds)
                     )
                 | None ->
-                    found.Add(violation "I11" event "DisableWifiDevice when the ticks do not see the cable Up")
+                    found.Add(violation "I11" event "DisableWifiDevice when the ticks do not see the cable good")
             | _ -> ()
 
         List.ofSeq found
@@ -964,6 +1149,9 @@ module Invariants =
           "I9", i9
           "I10", i10
           "I11", i11
+          "I12", i12
+          "I13", i13
+          "I14", i14
           "throws", engineNeverThrows
           "authorization", authorization
           "protocol", confirmNeedsPrepare ]

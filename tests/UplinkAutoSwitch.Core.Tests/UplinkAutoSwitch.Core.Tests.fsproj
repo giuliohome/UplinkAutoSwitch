@@ -21,6 +21,7 @@
     <Compile Include="ShutdownTests.fs" />
     <Compile Include="ManualCommandTests.fs" />
     <Compile Include="MarkerTests.fs" />
+    <Compile Include="ProbeTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

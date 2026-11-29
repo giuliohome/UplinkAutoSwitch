@@ -67,7 +67,11 @@ let sampleStatus: StatusSnapshot =
       WifiAdapter = "Not Present"
       Ssid = "HomeNet-0042"
       BootRepair = "none"
-      LastError = "" }
+      LastError = ""
+      Probe = "off"
+      CableProbe = "unknown"
+      WifiProbe = "unknown"
+      CableDemoted = false }
 
 /// Every request a client can send.
 let everyRequest: Request list =

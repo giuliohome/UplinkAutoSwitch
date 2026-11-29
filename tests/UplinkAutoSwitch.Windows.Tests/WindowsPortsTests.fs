@@ -206,7 +206,8 @@ let ``the device and adapter members call the action for the configured device o
                 (fun () ->
                     note "StartWlanService"
                     Ok())
-              WlanConnect = (fun _ -> forbidden "WlanConnect") }
+              WlanConnect = (fun _ -> forbidden "WlanConnect")
+              SetInterfaceMetric = (fun _ -> forbidden "SetInterfaceMetric") }
 
         let settings =
             { settingsIn folder with
@@ -248,7 +249,8 @@ let ``the result of an action passes through, and an action that throws gives Er
               EnableAdapter = (fun _ -> Error "MSFT_NetAdapter.Enable(Wi-Fi 9): no adapter has that name")
               RestartAdapter = (fun _ -> raise (InvalidOperationException "boom"))
               StartWlanService = (fun () -> Error "starting WlanSvc: Win32 error 1058: The service cannot be started.")
-              WlanConnect = (fun _ -> raise (InvalidOperationException "no netsh")) }
+              WlanConnect = (fun _ -> raise (InvalidOperationException "no netsh"))
+              SetInterfaceMetric = (fun _ -> Error "netsh exit=1; The parameter is incorrect.") }
 
         let ports = build folder key (settingsIn folder) forbiddenSessions actions :> IPorts
         Assert.Equal(Error "Win32_PnPEntity.Enable(X) -> ReturnValue 5 (0x00000005)", ports.EnableWifiDevice())

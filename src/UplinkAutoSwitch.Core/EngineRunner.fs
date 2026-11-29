@@ -101,6 +101,16 @@ type EngineRunner(engine: Engine, tickSeconds: float, onError: string -> unit) =
         with _ ->
             false
 
+    /// The service is being stopped: the engine gives back what must not outlive it (the metric
+    /// of a demoted cable), bounded in time. False when it did not finish within the timeout.
+    member this.Stopping(timeout: TimeSpan) : bool =
+        let task = this.Submit(fun current -> current.Stopping())
+
+        try
+            task.Wait timeout
+        with _ ->
+            false
+
     interface IRequestHandler with
         member this.HandleAsync(identity: ClientIdentity, session: int, request: Request) : Task<Response> =
             this.Submit(fun current -> current.Handle(identity, session, request))

@@ -6,7 +6,8 @@ ICS** (Internet Connection Sharing). It was written to replace a PowerShell cont
 a scheduled task, called the "v2 controller" here. This document is the specification: code
 and tests follow it, and where they differ the specification wins until it is corrected here.
 
-Status: version 1.0.0, in use on one PC (the "development PC").
+Status: version 1.1.0, in use on one PC (the "development PC"). The Internet probe of §6.8 is
+new in 1.1.0 and off by default.
 
 Terms: **the cable** is the wired uplink (`UsbAdapter`); **the Wi-Fi** is the reserve uplink
 (`WifiAdapter`); **the private side** is the connection ICS serves (`PrivateAdapter`), where
@@ -126,6 +127,13 @@ other key has the built-in value of the table.
 | `StateLogIntervalSeconds` / `IcsStateLogIntervalSeconds` | 60 / 600 | how often a state line that has not changed is repeated |
 | `PipeName` | `UplinkAutoSwitch` | name of the pipe |
 | `AllowedUserSids` | empty | users admitted on the pipe without elevation, in addition to the ones `install --allow-user` records in the command line of the service (§12) |
+| `ProbeEnabled` | false | turns the Internet probe of §6.8 on |
+| `ProbeTargets` | `1.1.1.1:443`, `8.8.8.8:443` | where the probe connects: IPv4 literals with a port, at least one while the probe is on |
+| `ProbeIntervalSeconds` | 10 | time between two rounds of probes |
+| `ProbeTimeoutSeconds` | 3 | time limit of a round; less than the interval |
+| `ProbeFailCount` | 3 | failures in a row that make a verdict `Failing` |
+| `ProbeRecoverCount` | 3 | passes in a row that make a verdict `Passing` |
+| `DemotedMetric` | 9000 | interface metric of the cable while it is demoted (1000–9999) |
 
 ## 5. Wi-Fi: same behaviour as the v2 controller
 
@@ -238,6 +246,8 @@ action. A read that fails is logged (`ICS READ ERROR: ...`) and tried again at t
 
 The uplink is **stable** from the moment it also has an IPv4 gateway, without breaks and
 without changes of name. For the cable the current rule holds: an IPv4 gateway is enough.
+Whether the Internet answers behind that gateway is not looked at, unless the optional probe
+of §6.8 is on: it changes what "the cable is Up" means in this section and in §5.
 
 The engine also remembers **for how long the link of the cable has been missing** (zero
 while it is Up). An engine that has just started, or has just become active again after a
@@ -392,6 +402,176 @@ up 297 times at 2.5 Gbps, 24 at 1 Gbps and 4 at 100 Mbps: so the cable is prefer
 for the rare return at 100 Mbps. The Windows policy that disconnects the Wi-Fi while the
 cable is there is turned off on that PC (`fMinimizeConnections=0`): the reserve stays
 connected.
+
+### 6.8 Internet probe (optional)
+
+Since version 1.1.0. With `ProbeEnabled=false`, the built-in value, nothing of this section
+happens and the service behaves exactly as the rest of this document says: no probe is sent
+and no metric is read or changed (I12).
+
+**The gap.** §6.2 takes the cable as working when its link is Up and it has an IPv4 gateway.
+A cable that is up behind a router that has lost Internet access still counts as good: ICS
+stays on it and the Wi-Fi reserve is switched off. When the cable and the Wi-Fi reach the
+Internet through the same router there is nothing better to move to. When the Wi-Fi is an
+**independent uplink** (a phone hotspot, a second provider) there is: this section is for
+that case.
+
+#### Probe
+
+- A probe is a TCP connection to each of `ProbeTargets` (IPv4 literals `address:port`), sent
+  **through one connection only**: the socket is tied to that interface (`IP_UNICAST_IF`), so
+  the result is about that uplink, whatever route Windows prefers at the moment. The targets
+  are tried together: the probe **passes** as soon as one handshake completes and **fails**
+  when none does within `ProbeTimeoutSeconds`.
+- Names are not accepted as targets: resolving a name is not tied to an interface.
+- A probe that could not be sent (no usable interface behind the name, the option refused) is
+  neither a pass nor a failure: `PROBE ERROR: <connection>: <message>`, and no count changes.
+- IPv4 only, as the gateway rule of §6.2. A completed handshake is not proof of what is
+  behind it: a network that answers every connection itself (a captive portal) passes.
+- The probes of one round run together in one call of the port, which lasts at most
+  `ProbeTimeoutSeconds`: that is the longest the engine thread waits, and only while
+  something does not answer (a pass returns in milliseconds).
+
+Measured on the development PC: with the option set to the connected cable the handshake to
+a public address completed in about 10 ms; set to a connection whose link was down it failed
+at once with "network unreachable" instead of leaving through the working one; on an
+interface whose device is disabled the option itself is refused.
+
+**Two cases in which the option does not hold**, both seen on the development PC with the
+cable demoted (below) and both handled by the rules of this section:
+
+- **cable and Wi-Fi in the same IPv4 subnet** (both behind one router). Windows then sends
+  through whichever of the two it prefers, whatever interface the socket asks for: of 150
+  connections tied to the demoted cable, 2 packets left through the cable and 610 through the
+  Wi-Fi. The probe of the cable was answered through the Wi-Fi, the cable looked good again,
+  and the metric went up and down every 100 seconds;
+- **ICS still sharing the cable**, with the Wi-Fi in another subnet. Connections tied to the
+  demoted cable got no answer for as long as the cable was the public side of ICS, and were
+  sent through the cable again (and stopped there by a firewall rule on the cable, the
+  simulated fault) as soon as ICS had moved to the Wi-Fi.
+
+#### Verdict
+
+Each uplink has a verdict: `Unknown`, `Passing` or `Failing`.
+
+- Every `ProbeIntervalSeconds` the engine probes the cable, while its link is Up and it has a
+  gateway, **except while the cable is demoted and ICS still shares it** (or the ICS state is
+  not known): the answer would not be about the cable (above). It is probed again when ICS
+  has left it or is off, which is how a cable comes back. It also probes the Wi-Fi, while it is Up on `HomeSsid` with a gateway **and** the verdict of
+  the cable is `Failing`: only then does the answer matter (see *Uplink* below).
+- `ProbeFailCount` failures in a row → `Failing`. `ProbeRecoverCount` passes in a row →
+  `Passing`. One failed probe changes nothing. "In a row" is about the probes that were
+  sent: a round in which a connection could not be probed does not break the count.
+- An engine that has just started, one that is paused, and one that has just become active
+  again after a pause or the passive state, knows nothing: both verdicts are `Unknown`.
+- The verdict of the cable **survives a drop of the link**: a cable that was `Failing` is
+  still `Failing` when the link comes back, and leaves that state only by passing
+  `ProbeRecoverCount` probes. The link drops in bursts (§6.7): a verdict forgotten at every
+  drop would take everything back to a cable that does not work.
+- The verdict of the Wi-Fi goes back to `Unknown` whenever the Wi-Fi is not Up on
+  `HomeSsid`, and whenever the verdict of the cable is not `Failing`: after a reconnection,
+  and for every new failure of the cable, it has to prove itself again.
+
+Log, when a verdict changes:
+`PROBE: Ethernet_Uplink failing: 3 probes in a row without an answer.` and
+`PROBE: Ethernet_Uplink passing: 3 probes in a row answered.`
+
+#### What changes in the rules
+
+**The cable is good** when its link is Up and its verdict is not `Failing`. With the probe
+on, §5 and §6 read "the cable is good" where they say "`UsbAdapter` Up" or "the link of the
+cable is Up":
+
+- **Wi-Fi (§5).** W2 applies while the cable is good, W3 otherwise. A cable that is Up but
+  `Failing` therefore gets the Wi-Fi switched on and connected as a reserve, which is also
+  what allows probing it, and `WifiOffDelaySeconds` counts the time the cable has been good
+  without a break. State line of W3.4 in that case:
+  `STANDBY: Ethernet Up but failing the Internet probe; Wi-Fi kept as reserve; SSID=<ssid>.`
+- **Time without the cable (§6.2, §6.7).** "For how long the link of the cable has been
+  missing" becomes "since when the cable was last good". `UplinkSwitchDelaySeconds` so also
+  separates the last good moment of the cable from the move of ICS to the Wi-Fi.
+- **Uplink (§6.2):**
+  - cable good → the cable;
+  - cable Up but `Failing` → the Wi-Fi, **only if** it is Up on `HomeSsid`, its verdict is
+    `Passing` and the cable is demoted (below); otherwise still the cable. The Wi-Fi never
+    takes the place of a cable that is Up without evidence that it works better: when neither
+    works, nothing moves;
+  - cable not Up → as today: the Wi-Fi if it is Up on `HomeSsid`, whatever its verdict (there
+    is no alternative), otherwise none.
+- **`ics-on` (§9.1)** takes as its source the uplink of this list, verdicts included.
+
+Everything else (stability, the delays, verified changes, spacing and limits, W2-P2, the
+suspensions, the boot repair) is unchanged and applies to the uplink chosen this way.
+
+From the moment the Internet access of the cable is lost, with the built-in values: after
+about 30 seconds the cable is `Failing` and the Wi-Fi is switched on; once the Wi-Fi is
+connected and has passed three probes (about a minute more) the PC itself goes to the
+reserve; ICS follows 180 seconds after the last good moment of the cable, about three and a
+half minutes in all. When the cable answers again: 30 seconds to `Passing`, ICS back after
+`EnableDelaySeconds`, the Wi-Fi off after `WifiOffDelaySeconds`.
+
+#### Route preference
+
+ICS serves the second router only through the connection Windows routes to (§6.7, §15), and
+Windows prefers the cable while its link is Up: metric 20–25 against 30 or more for the
+Wi-Fi. A cable that is Up and does not work would keep the default route, for the PC and for
+what ICS forwards: moving ICS alone would change nothing.
+
+**Not in the same network.** When the cable and the Wi-Fi have IPv4 addresses in the same
+subnet the cable is never demoted: the probe cannot tell the two apart (above), and behind
+one router there is nothing better to move to anyway. The Wi-Fi stays on as a reserve, and
+the line is
+`ROUTE: Ethernet_Uplink and Wi-Fi 9 are on the same IPv4 network; the probe cannot tell them apart, nothing moves.`
+A subnet that cannot be read counts as the same.
+
+Otherwise, when the link of the cable is Up, its verdict is `Failing` and the Wi-Fi is Up on
+`HomeSsid` with the verdict `Passing`, the engine **demotes the cable**: it sets the IPv4
+interface metric of `UsbAdapter` to `DemotedMetric`, in the active store only (the setting
+does not survive a restart of Windows), and reads it back. Only a demotion that was read
+back makes the Wi-Fi the uplink: if the change fails, nothing else moves, and it is tried
+again after `FailureSpacingSeconds`. A metric that already is `DemotedMetric` while the marker
+(below) is written is a change of the service that could not be read back: it is taken over
+as it is. The on-link routes of the cable stay, so the local
+network behind it is still reached through it. The probe of the cable is tied to its
+interface and does not depend on the metric.
+
+Only an automatic metric is demoted. A metric set by hand is somebody's choice: the engine
+leaves it alone, logs
+`ROUTE: Ethernet_Uplink has a metric set by hand; the route cannot follow the probe.` and
+moves nothing. The volatile marker `CableDemoted` (§9.5), written before the change, says
+that the demotion is the service's own: the number alone proves nothing, and a cable somebody
+set to `DemotedMetric` by hand is a metric set by hand. `DemotedMetric` must be well above
+what Windows gives by itself (1000–9999): a lower one would leave the cable preferred.
+
+The demotion is **kept across a drop of the link**: the link drops in bursts (§6.7), and a
+cable that comes back still `Failing` must not have the route for the seconds a new demotion
+would take. The cable goes back to the automatic metric:
+
+- when the cable is good again. ICS follows after `EnableDelaySeconds`, as it does when the
+  link of the cable comes back (§6.7);
+- when the Wi-Fi is no longer Up on `HomeSsid`, or its verdict is `Failing`: the reserve is
+  not better any more;
+- when the engine stops watching: `pause`, the passive state, an ordinary stop of the
+  service. It is the one thing an engine does when it stops acting. The stop is final: after
+  it no tick acts, so a tick that was already due cannot demote the cable again. At the
+  shutdown of Windows nothing is done, the active store ends with it;
+- when an engine starts and finds `CableDemoted`: a demotion left by a process that died is
+  undone first, and decided again on new evidence. A marker that cannot be read is not "not
+  set": it is read again at every tick until it can be.
+
+The marker is read only with the probe on. A service that died with the cable demoted and is
+started again with `ProbeEnabled=false` does not touch the metric (I12): the demotion stays
+until the probe is turned on again or Windows restarts.
+
+Log: `ROUTE ACTION: demoted Ethernet_Uplink to metric 9000.`,
+`ROUTE ACTION: restored the automatic metric of Ethernet_Uplink.`, `ROUTE ERROR: ...`.
+
+#### Keys, status, ports
+
+The keys are in §4, the ports in §11. `status` gains `probe` (`off`, `on`), `cableProbe` and
+`wifiProbe` (`unknown`, `passing`, `failing`) and `cableDemoted`. The fields are added to the
+answer: a client that does not know them is not affected. The fake world of the tests has
+the Internet access of each uplink, apart from link and gateway, and the metric of the cable.
 
 ## 7. Control channel
 
@@ -559,7 +739,8 @@ An ordinary stop of the service alone always leaves ICS as it is.
 
 Volatile registry key `HKLM\SOFTWARE\UplinkAutoSwitch\Volatile`: it disappears when Windows
 restarts, and only SYSTEM and administrators write it. Values: `BootHandled`, `BootPending`,
-`ShutdownConfirmedAt`, `ManualOff`, `Paused`. The key must be created by the service only: a
+`ShutdownConfirmedAt`, `ManualOff`, `Paused`, `CableDemoted` (§6.8). The key must be created
+by the service only: a
 non-volatile key created earlier with the same name would survive the restart.
 
 When a marker **cannot be written or removed**:
@@ -613,6 +794,10 @@ the cmdlets); actions through the same WMI calls as the cmdlets v2 used.
 | `WlanServiceRunning` / `StartWlanService` | `ServiceController("WlanSvc")` | |
 | `WlanSsid` / `WlanConnect` | `netsh.exe wlan ...` from System32 | with a time limit |
 | `ReadIcs` / `EnableIcsRaw` / `DisableIcsRaw` | COM `HNetCfg.HNetShare`, late bound | see below |
+| `Probe` | TCP sockets with `IP_UNICAST_IF` | §6.8: one round, every connection through its own interface, bounded by `ProbeTimeoutSeconds` |
+| `ShareIPv4Subnet` | `NetworkInterface` | §6.8: the two connections have IPv4 addresses in the same subnet; link-local addresses do not count; not readable counts as the same |
+| `ReadInterfaceMetric` | WMI `MSFT_NetIPInterface` | automatic, or the number set; the class behind `Get-NetIPInterface` |
+| `SetInterfaceMetric` | `netsh.exe interface ipv4 set interface ... store=active` | with a time limit; the active store ends with the next restart of Windows |
 | `LegacyControllerActive` | last write time of `LegacyLogPath` | |
 | markers | registry, volatile key | reading, writing and removing report their outcome: "cannot be read" is distinct from "not set" |
 | `Log` | file with rotation | never throws |
@@ -725,12 +910,22 @@ controller and, at any error, puts everything back as it was.
   be read (§9.5) and after the shutdown notice of Windows no action starts from the tick.
 - **I9** — no activation decided by the engine has the Wi-Fi as its source if the link of the
   cable was seen Up in the last `UplinkSwitchDelaySeconds`, or if the engine has been active
-  for less than that time (§6.7).
+  for less than that time (§6.7). With the probe on, "seen Up" reads "seen good" (§6.8).
 - **I10** — while the observed SSID is foreign and ICS can be read and switched off, the
   Wi-Fi does not stay a public side for longer than the spacing of §6.5.
 - **I11** — no `DisableWifiDevice` until the link of the cable has been Up for
   `WifiOffDelaySeconds` in a row, counted at the earliest from the start of the engine or
-  from the last return to activity (§5).
+  from the last return to activity (§5). With the probe on, "Up" reads "good" (§6.8).
+- **I12** — with `ProbeEnabled=false` no probe is sent and no metric is read or changed, and
+  the scenarios of the existing tests run unchanged.
+- **I13** — every demotion happens in a tick in which the link of the cable is Up, its
+  verdict is `Failing` and the Wi-Fi is Up on `HomeSsid` with the verdict `Passing`.
+- **I14** — no activation decided by the engine has the Wi-Fi as its source while the link
+  of the cable is Up, unless the cable is demoted.
+- **I15** — fewer than `ProbeFailCount` failures in a row change neither the uplink, nor the
+  metric, nor the Wi-Fi device.
+- **I16** — an engine that starts, and one that becomes inactive, does not leave the cable
+  demoted.
 
 ## 15. What the tests cannot prove
 
@@ -753,4 +948,14 @@ real PC, as SYSTEM:
   (§6.7): expected at most a few minutes without Internet access on the second router, until
   the Wi-Fi is switched off;
 - the start of the service at boot (timing, early COM errors), the boot repair;
+- for the Internet probe (§6.8):
+  - tried on the development PC on 29–30 November 2026, with the fault simulated by a
+    firewall rule that blocks the probe targets on the cable only: the probe from the service
+    in session 0; the demotion in the active store, which moved the default route at once;
+    with the Wi-Fi on a phone hotspot, the whole sequence there (cable `Failing`, Wi-Fi
+    `Passing`, demotion, ICS to the Wi-Fi 180 seconds after the last good moment of the
+    cable) and back; and the two cases of §6.8 in which a socket is not kept on its interface;
+  - not tried: a cable whose Internet access is really lost; a demoted cable with ICS off
+    (nothing is plugged into the private side); that the demotion is gone after a restart of
+    Windows; other versions of Windows and other drivers;
 - the delivery of the shutdown notice of Windows and the restart after a fatal error.

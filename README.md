@@ -19,6 +19,11 @@ private side that ICS serves.
   cable; after three minutes without the cable it shares the Wi-Fi; when the cable is back it
   returns with a single change. With nothing plugged in for ten minutes, ICS is switched off.
   Every change is verified by reading the state back, and retries are limited.
+- **Optional Internet probe** (off by default, since 1.1.0). A cable can be up behind a router
+  that has lost its Internet access. With `ProbeEnabled`, the service probes each uplink through
+  its own interface; when the cable stops answering and the Wi-Fi answers (a phone hotspot, a
+  second provider), it demotes the route metric of the cable so that Windows prefers the Wi-Fi,
+  and ICS follows. When neither answers, nothing moves. `DESIGN.md`, section 6.8.
 - **ICS never survives a reboot switched on.** ICS left enabled across a restart can leave the PC
   itself without Internet access: the service switches it off right after boot and lets the rules
   enable it again.
@@ -141,6 +146,16 @@ log and configuration. `--help` lists everything. The log is
   (`fMinimizeConnections`). On the PC this was written for that policy is turned off; with the
   default, Windows and the service may disagree during the minutes in which the Wi-Fi is kept as a
   reserve.
+- The Internet probe only helps when the Wi-Fi is an **independent uplink** in another IPv4
+  subnet. With cable and Wi-Fi in the same subnet (both behind one router) the service moves
+  nothing: Windows does not keep a socket on one of two interfaces of the same network, so the
+  probe could not tell them apart, and there is nothing better to move to. While the cable
+  is demoted the service changes the IPv4 interface metric of the wired connection, in the active
+  store only: it puts the automatic metric back when the cable answers again, at `pause`, when
+  the service stops and when it starts, and a restart of Windows clears it anyway. A metric set
+  by hand is left alone, and then the route cannot follow the probe. The probe is a TCP
+  handshake to public addresses: a network that answers every connection itself (a captive
+  portal) passes it.
 - The tests prove the rules, the protocol and the command line. What only a real installation can
   show (COM from session 0, device and adapter actions, timing at boot and at shutdown) is listed
   in `DESIGN.md`, section 15.

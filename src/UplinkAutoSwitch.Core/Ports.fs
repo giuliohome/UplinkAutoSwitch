@@ -48,6 +48,23 @@ type IPorts =
     /// it changed. No verification, no restart.
     abstract DisableIcsRaw: unit -> Result<string list, string>
 
+    /// One round of Internet probes (DESIGN.md, section 6.8): each named connection is probed
+    /// through its own interface only, all together, within ProbeTimeoutSeconds. One outcome
+    /// per name, in the order given.
+    abstract Probe: names: string list -> (string * ProbeOutcome) list
+
+    /// True when the two connections have IPv4 addresses in the same subnet. Windows then
+    /// sends through whichever of the two it prefers, whatever interface a socket asks for:
+    /// a probe cannot tell them apart.
+    abstract ShareIPv4Subnet: first: string * second: string -> bool
+
+    /// The IPv4 interface metric of the connection, as it is now.
+    abstract ReadInterfaceMetric: name: string -> Result<InterfaceMetric, string>
+
+    /// Sets the IPv4 interface metric of the connection until Windows restarts (active store).
+    /// No verification.
+    abstract SetInterfaceMetric: name: string * metric: InterfaceMetric -> Result<unit, string>
+
     /// True while the PowerShell controller (v2) still looks alive.
     abstract LegacyControllerActive: unit -> bool
 

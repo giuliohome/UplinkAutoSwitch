@@ -32,6 +32,10 @@ module MarkerNames =
     [<Literal>]
     let Paused = "Paused"
 
+    /// The interface metric of the cable was demoted by the service (DESIGN.md, section 6.8).
+    [<Literal>]
+    let CableDemoted = "CableDemoted"
+
 /// What the Wi-Fi block of a tick learned; the ICS block builds on it.
 type WifiView =
     { UsbState: AdapterState
@@ -144,6 +148,41 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
     let mutable lastWifiDevice = "unknown"
     let mutable lastWifiAdapter = Absent
     let mutable lastSsid = ""
+
+    // ---- Internet probe and route preference (DESIGN.md, section 6.8) ------------------------
+
+    let probeOn = settings.ProbeEnabled
+    let mutable cableVerdict = NoVerdict
+    let mutable wifiVerdict = NoVerdict
+
+    /// Outcomes in a row: passes when positive, failures when negative.
+    let mutable cableRun = 0
+    let mutable wifiRun = 0
+    let mutable lastProbe: float option = None
+
+    /// The marker CableDemoted is written: the metric of the cable is, or may be, the demoted
+    /// one, and must be given back.
+    let mutable demoted = false
+
+    /// The demoted metric was read back: only then may the Wi-Fi take the place of the cable.
+    let mutable demotedConfirmed = false
+    let mutable nextRouteAction = 0.0
+
+    /// The marker CableDemoted could not be read yet: it is read again at every tick, because
+    /// "cannot be read" is not "not set" and a demotion left behind must be undone.
+    let mutable demotionUnread = false
+
+    /// The service is being stopped: the cable got its metric back and no tick acts any more.
+    let mutable stopped = false
+
+    /// What the probes said so far is no evidence any more: an engine that stops watching, or
+    /// starts watching again, decides on new probes.
+    let forgetProbes () =
+        cableVerdict <- NoVerdict
+        wifiVerdict <- NoVerdict
+        cableRun <- 0
+        wifiRun <- 0
+        lastProbe <- None
 
     // ---- markers (DESIGN.md, section 9.5) ---------------------------------------------------
 
@@ -288,6 +327,21 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
             bootRepair <- Unknown
             // The decision stays open across a restart of the service, at any uptime.
             putMarker MarkerNames.BootPending (Some "1") |> ignore
+
+        // A demotion left by a process that died is undone at the first tick. Read only with the
+        // probe on: with it off this engine never looks at the metric.
+        if probeOn then
+            match readMarker MarkerNames.CableDemoted with
+            | Ok value -> demoted <- value.IsSome
+            | Error message ->
+                demotionUnread <- true
+
+                log (
+                    sprintf
+                        "ERROR: marker %s not readable (%s); reading it again at every tick."
+                        MarkerNames.CableDemoted
+                        message
+                )
 
         let bootText =
             match bootRepair with
@@ -503,6 +557,95 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                 nextIcsAction <- uptime () + settings.FailureSpacingSeconds
                 Failed message
 
+    // ---- route preference (DESIGN.md, section 6.8) ------------------------------------------
+
+    let readMetric () : Result<InterfaceMetric, string> =
+        try
+            ports.ReadInterfaceMetric usbName
+        with ex ->
+            Error ex.Message
+
+    let routeError (message: string) =
+        lastError <- sprintf "route: %s" message
+        logState "route" (sprintf "ROUTE ERROR: %s" message)
+        nextRouteAction <- uptime () + settings.FailureSpacingSeconds
+
+    /// Gives the cable its automatic metric back, when this service demoted it.
+    let restoreCable () =
+        if demoted then
+            let result =
+                try
+                    ports.SetInterfaceMetric(usbName, AutomaticMetric)
+                with ex ->
+                    Error ex.Message
+
+            match result with
+            | Ok() ->
+                demoted <- false
+                demotedConfirmed <- false
+                putMarker MarkerNames.CableDemoted None |> ignore
+                log (sprintf "ROUTE ACTION: restored the automatic metric of %s." usbName)
+            | Error message ->
+                routeError (sprintf "restoring the automatic metric of %s failed: %s" usbName message)
+
+    /// Makes Windows prefer the Wi-Fi: the cable gets DemotedMetric, in the active store. Only
+    /// an automatic metric is touched, the marker is written first, and the change counts only
+    /// when it is read back.
+    let demoteCable () =
+        let target = ManualMetric settings.DemotedMetric
+
+        let own () : bool =
+            if demoted then
+                true
+            else
+                match writeMarkerRaw MarkerNames.CableDemoted (Some "1") with
+                | Ok() ->
+                    owedMarkers <- owedMarkers.Remove MarkerNames.CableDemoted
+                    demotionUnread <- false
+                    demoted <- true
+                    true
+                | Error message ->
+                    routeError (markerError MarkerNames.CableDemoted (Some "1") message)
+                    false
+
+        let confirm () =
+            demotedConfirmed <- true
+            log (sprintf "ROUTE ACTION: demoted %s to metric %d." usbName settings.DemotedMetric)
+
+        match readMetric () with
+        | Error message -> routeError (sprintf "the metric of %s cannot be read: %s" usbName message)
+        | Ok found when found = target && demoted ->
+            // Already there, and the marker says it is this service's: an earlier change that
+            // could not be read back. Without the marker the same number is somebody's choice.
+            confirm ()
+        | Ok(ManualMetric _) ->
+            logState
+                "route"
+                (sprintf "ROUTE: %s has a metric set by hand; the route cannot follow the probe." usbName)
+        | Ok AutomaticMetric ->
+            if own () then
+                let changed =
+                    try
+                        ports.SetInterfaceMetric(usbName, target)
+                    with ex ->
+                        Error ex.Message
+
+                match changed with
+                | Error message -> routeError (sprintf "demoting %s failed: %s" usbName message)
+                | Ok() ->
+                    match readMetric () with
+                    | Ok found when found = target -> confirm ()
+                    | Ok found ->
+                        routeError (
+                            sprintf
+                                "the metric of %s reads %s after the change to %d"
+                                usbName
+                                (InterfaceMetric.text found)
+                                settings.DemotedMetric
+                        )
+                    | Error message ->
+                        routeError (sprintf "the metric of %s cannot be read after the change: %s" usbName message)
+
     // ---- Wi-Fi (DESIGN.md, section 5) -----------------------------------------------------
 
     let disableWifiDevice () =
@@ -590,7 +733,11 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
         let usbState = ports.AdapterState usbName
         lastUsb <- usbState
 
-        if usbState = Up then
+        // With the probe on, a cable that is Up but failing the probe is not good: the rules
+        // treat it as they treat a cable without link (DESIGN.md, section 6.8).
+        let cableGood = usbState = Up && cableVerdict <> Failing
+
+        if cableGood then
             cableLastUp <- now
 
             if cableUpSince.IsNone then
@@ -631,13 +778,13 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                     (sprintf
                         "WAIT: Wi-Fi device is not physically present. Ethernet=%s."
                         (AdapterState.text usbState))
-            elif usbState = Up && device = Disabled then
+            elif cableGood && device = Disabled then
                 // W2, the steady state: cable Up, Wi-Fi off. A device that is already off is not
                 // switched on just because the cable came up a moment ago.
                 lastSsid <- ""
                 logState "wifi" "STATE: Ethernet Up; Wi-Fi disabled (PnP 22)."
                 lastConnect <- None
-            elif usbState = Up && cableSettled then
+            elif cableGood && cableSettled then
                 // W2: the cable has held long enough, the reserve is no longer needed.
                 lastSsid <- ""
                 foreign <- releaseThenDisableWifi now isPrivateUp wifiAdapter
@@ -711,7 +858,13 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                             // Only the home network counts as uplink.
                             connected <- true
 
-                            if usbState = Up then
+                            if usbState = Up && not cableGood then
+                                logState
+                                    "wifi"
+                                    (sprintf
+                                        "STANDBY: Ethernet Up but failing the Internet probe; Wi-Fi kept as reserve; SSID=%s."
+                                        ssid)
+                            elif usbState = Up then
                                 logState
                                     "wifi"
                                     (sprintf
@@ -753,6 +906,111 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
           Connected = connected
           Foreign = foreign }
 
+    // ---- Internet probe (DESIGN.md, section 6.8) --------------------------------------------
+
+    /// One outcome more for an uplink: the new verdict and run, with a line when the verdict
+    /// changes.
+    let judged (name: string) (verdict: ProbeVerdict, run: int) (outcome: ProbeOutcome) : ProbeVerdict * int =
+        let next, count = ProbeRules.judge settings (verdict, run) outcome
+
+        match outcome with
+        | ProbeNotSent reason -> logState ("probe:" + name) (sprintf "PROBE ERROR: %s: %s" name reason)
+        | ProbePassed
+        | ProbeFailed -> ()
+
+        if next <> verdict then
+            match next with
+            | Failing -> log (sprintf "PROBE: %s failing: %d probes in a row without an answer." name (abs count))
+            | Passing -> log (sprintf "PROBE: %s passing: %d probes in a row answered." name count)
+            | NoVerdict -> ()
+
+        next, count
+
+    /// Probes what can be probed, when a round is due. The cable while it is Up with a gateway;
+    /// the Wi-Fi only while the cable is failing, because only then does its answer matter.
+    let probeBlock (now: float) (view: WifiView) =
+        // The Wi-Fi proves itself again after every reconnection, and for every failure of the
+        // cable: an old pass is not evidence.
+        if not view.Connected || cableVerdict <> Failing then
+            wifiVerdict <- NoVerdict
+            wifiRun <- 0
+
+        let due =
+            match lastProbe with
+            | None -> true
+            | Some at -> now - at >= settings.ProbeIntervalSeconds
+
+        if due then
+            lastProbe <- Some now
+            // The verdict of the cable and its count survive a drop of the link: "in a row" is
+            // about the probes that were sent.
+            // While ICS shares a demoted cable, Windows sends what leaves through the cable by
+            // the route it prefers, the probe of the cable included: its answer would be the
+            // Wi-Fi's. The cable is probed again when ICS has left it, or is off.
+            let cableReliable =
+                not demotedConfirmed
+                || (match icsCache with
+                    | Some(state, _) -> not (List.contains usbName state.Public)
+                    | None -> false)
+
+            let cable = cableReliable && view.UsbState = Up && ports.HasIPv4Gateway usbName
+            let wifi = cableVerdict = Failing && view.Connected && ports.HasIPv4Gateway wifiName
+
+            let names =
+                [ if cable then
+                      yield usbName
+                  if wifi then
+                      yield wifiName ]
+
+            if not (List.isEmpty names) then
+                let outcomes =
+                    try
+                        ports.Probe names
+                    with ex ->
+                        names |> List.map (fun name -> name, ProbeNotSent ex.Message)
+
+                for (name, outcome) in outcomes do
+                    if name = usbName then
+                        let verdict, run = judged name (cableVerdict, cableRun) outcome
+                        cableVerdict <- verdict
+                        cableRun <- run
+                    elif name = wifiName then
+                        let verdict, run = judged name (wifiVerdict, wifiRun) outcome
+                        wifiVerdict <- verdict
+                        wifiRun <- run
+
+    /// The cable is demoted when its link is Up, it fails the probe and the Wi-Fi passes it.
+    /// It gets its metric back when the cable is good again or the Wi-Fi is no longer better;
+    /// not when the link drops: the link drops in bursts, and a cable that comes back still
+    /// failing must not have the route for the seconds a new demotion takes.
+    let routeBlock (now: float) (view: WifiView) =
+        let wifiBetter =
+            cableVerdict = Failing && view.Connected && wifiVerdict = Passing
+
+        if now >= nextRouteAction then
+            if not wifiBetter then
+                restoreCable ()
+            elif view.UsbState = Up && not demotedConfirmed then
+                let sameNetwork =
+                    try
+                        ports.ShareIPv4Subnet(usbName, wifiName)
+                    with _ ->
+                        // Not known: the cautious side is not to move.
+                        true
+
+                if sameNetwork then
+                    // Cable and Wi-Fi behind the same network: a socket cannot be kept on one of
+                    // them, so once the cable is demoted its probe would be answered through the
+                    // Wi-Fi. There is nothing better to move to anyway.
+                    logState
+                        "route"
+                        (sprintf
+                            "ROUTE: %s and %s are on the same IPv4 network; the probe cannot tell them apart, nothing moves."
+                            usbName
+                            wifiName)
+                else
+                    demoteCable ()
+
     // ---- ICS (DESIGN.md, section 6) -------------------------------------------------------
 
     let icsBlock (now: float) (view: WifiView) (isPrivateUp: bool) =
@@ -760,10 +1018,18 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
             privateUp <- Some isPrivateUp
             privateSince <- now
 
+        // A cable that is Up keeps its place unless it fails the probe, the Wi-Fi passes it
+        // and the route already prefers the Wi-Fi (DESIGN.md, section 6.8).
         let uplink =
-            if view.UsbState = Up then usbName
-            elif view.Connected then wifiName
-            else ""
+            if view.UsbState = Up then
+                if cableVerdict = Failing && view.Connected && wifiVerdict = Passing && demotedConfirmed then
+                    wifiName
+                else
+                    usbName
+            elif view.Connected then
+                wifiName
+            else
+                ""
 
         let uplinkOk = uplink <> "" && ports.HasIPv4Gateway uplink
 
@@ -922,7 +1188,11 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
              | Unknown -> "unknown"
              | Pending -> "pending"
              | NotNeeded -> "none")
-          LastError = lastError }
+          LastError = lastError
+          Probe = (if probeOn then "on" else "off")
+          CableProbe = ProbeVerdict.text cableVerdict
+          WifiProbe = ProbeVerdict.text wifiVerdict
+          CableDemoted = demotedConfirmed }
 
     /// What 'status' shows must be current also while no tick observes anything (passive, paused,
     /// starting). Reads only; the ICS read happens at most once per IcsReadIntervalSeconds, also
@@ -1121,10 +1391,23 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                     ResponseCode.HoldActive
                     "the service has just started and cannot yet tell whether a shutdown was confirmed: try again in a minute."
             else
+                let wifiHome () =
+                    ports.AdapterState wifiName = Up && ports.WlanSsid wifiName = settings.HomeSsid
+
+                // The uplink of section 6.2: a cable that is Up, unless it is demoted in favour
+                // of a Wi-Fi that is still on the home network (section 6.8).
                 let source =
                     if ports.AdapterState usbName = Up then
-                        Some usbName
-                    elif ports.AdapterState wifiName = Up && ports.WlanSsid wifiName = settings.HomeSsid then
+                        if
+                            cableVerdict = Failing
+                            && wifiVerdict = Passing
+                            && demotedConfirmed
+                            && wifiHome ()
+                        then
+                            Some wifiName
+                        else
+                            Some usbName
+                    elif wifiHome () then
                         Some wifiName
                     else
                         None
@@ -1189,6 +1472,10 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
             paused <- true
             putMarker MarkerNames.Paused (Some "1") |> ignore
             log (sprintf "PAUSE requested by %s." who)
+            // An engine that stops watching gives the cable its metric back first, and what
+            // the probes said before the pause is no evidence after it.
+            forgetProbes ()
+            restoreCable ()
             Response.ok "paused: no Wi-Fi or ICS action until 'resume' or a restart of Windows."
 
         | Resume ->
@@ -1203,8 +1490,18 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
     member _.Tick() : unit =
         // After the notice that Windows is shutting down nothing is started any more: a change
         // cut short by the shutdown could leave ICS half configured.
-        if not shuttingDown then
+        if not shuttingDown && not stopped then
             let now = uptime ()
+
+            if demotionUnread then
+                match readMarker MarkerNames.CableDemoted with
+                | Ok value ->
+                    demotionUnread <- false
+                    log (sprintf "marker %s read after an earlier failure." MarkerNames.CableDemoted)
+
+                    if value.IsSome then
+                        demoted <- true
+                | Error _ -> ()
 
             match confirmedAt with
             | Some at when now - at >= settings.ConfirmedHoldSeconds ->
@@ -1252,8 +1549,14 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                     settledSince <- None
                     cableLastUp <- now
                     cableUpSince <- None
+                    forgetProbes ()
 
                 inactiveReason <- reason
+
+            // The one thing an inactive engine does: it does not leave the cable demoted while
+            // nobody is watching whether the cable works again.
+            if reason <> "" && demoted && now >= nextRouteAction then
+                restoreCable ()
 
             if reason = "passive" || reason = "paused" then
                 // A boot that the service did not manage is not its to repair hours later.
@@ -1294,6 +1597,13 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                         { UsbState = lastUsb
                           Connected = false
                           Foreign = false }
+
+                if probeOn then
+                    try
+                        probeBlock now view
+                        routeBlock now view
+                    with ex ->
+                        logState "probe" (sprintf "PROBE ERROR: %s" ex.Message)
 
                 try
                     icsBlock now view isPrivateUp
@@ -1378,5 +1688,14 @@ type Engine(settings: Settings, ports: IPorts, version: string) =
                     )
                 | Error message ->
                     log (sprintf "SHUTDOWN: Windows is shutting down; ICS could not be switched off: %s" message)
+
+    /// The service is being stopped, Windows is not shutting down: the cable gets its metric
+    /// back (DESIGN.md, section 6.8). At a shutdown of Windows nothing is done: the demotion is
+    /// in the active store and ends with it.
+    member _.Stopping() : unit =
+        if not shuttingDown then
+            // First: a tick that was already due must not demote the cable again behind this.
+            stopped <- true
+            restoreCable ()
 
     member _.Snapshot() : StatusSnapshot = snapshot ()

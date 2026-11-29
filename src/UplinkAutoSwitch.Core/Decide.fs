@@ -130,6 +130,35 @@ module Decide =
                             settings.DisableUplinkDelaySeconds
                     )
 
+/// What the probes say about one uplink (DESIGN.md, section 6.8).
+type ProbeVerdict =
+    /// Not enough probes yet.
+    | NoVerdict
+    | Passing
+    | Failing
+
+module ProbeVerdict =
+    let text (verdict: ProbeVerdict) =
+        match verdict with
+        | NoVerdict -> "unknown"
+        | Passing -> "passing"
+        | Failing -> "failing"
+
+module ProbeRules =
+    /// The verdict after one more probe. run counts the outcomes in a row: passes when
+    /// positive, failures when negative. One outcome alone changes nothing: a verdict needs
+    /// ProbeFailCount failures or ProbeRecoverCount passes in a row. A probe that could not be
+    /// sent is neither.
+    let judge (settings: Settings) (verdict: ProbeVerdict, run: int) (outcome: ProbeOutcome) : ProbeVerdict * int =
+        match outcome with
+        | ProbePassed ->
+            let passes = if run > 0 then run + 1 else 1
+            (if passes >= settings.ProbeRecoverCount then Passing else verdict), passes
+        | ProbeFailed ->
+            let failures = if run < 0 then -run + 1 else 1
+            (if failures >= settings.ProbeFailCount then Failing else verdict), -failures
+        | ProbeNotSent _ -> verdict, run
+
 /// Changes per goal within AttemptWindowSeconds, whether they worked or not. Activations stop at
 /// MaxAttempts; for a switch-off the count only decides whether the private adapter is restarted.
 module Attempts =

@@ -51,6 +51,18 @@ module PortNames =
     let DisableIcsRaw = "DisableIcsRaw"
 
     [<Literal>]
+    let Probe = "Probe"
+
+    [<Literal>]
+    let ShareIPv4Subnet = "ShareIPv4Subnet"
+
+    [<Literal>]
+    let ReadInterfaceMetric = "ReadInterfaceMetric"
+
+    [<Literal>]
+    let SetInterfaceMetric = "SetInterfaceMetric"
+
+    [<Literal>]
     let LegacyControllerActive = "LegacyControllerActive"
 
     [<Literal>]
@@ -82,6 +94,10 @@ module PortNames =
           ReadIcs
           EnableIcsRaw
           DisableIcsRaw
+          Probe
+          ShareIPv4Subnet
+          ReadInterfaceMetric
+          SetInterfaceMetric
           LegacyControllerActive
           GetMarker
           SetMarker
@@ -99,6 +115,8 @@ module PortNames =
           ReadIcs
           EnableIcsRaw
           DisableIcsRaw
+          ReadInterfaceMetric
+          SetInterfaceMetric
           GetMarker
           SetMarker
           RemoveMarker ]
@@ -112,7 +130,8 @@ module PortNames =
           EnableAdapter
           RestartAdapter
           StartWlanService
-          WlanConnect ]
+          WlanConnect
+          SetInterfaceMetric ]
 
     /// Ports that write or remove a marker.
     let markerWrites: string list = [ SetMarker; RemoveMarker ]
@@ -158,6 +177,10 @@ type PortValue =
     | Names of string list
     /// A successful GetMarker.
     | MarkerValue of string option
+    /// The outcomes of one round of probes, by connection.
+    | Probes of (string * ProbeOutcome) list
+    /// A successful ReadInterfaceMetric.
+    | Metric of InterfaceMetric
 
 /// One call of a member of IPorts.
 type PortCall =
@@ -230,7 +253,15 @@ type Truth =
       /// Connections of the topology that ReadIcs does not list at this instant.
       NotListed: string list
       LegacyActive: bool
-      Markers: Map<string, string> }
+      Markers: Map<string, string>
+      /// Whether the Internet answers through the cable and through the Wi-Fi, link and
+      /// gateway apart.
+      UsbInternet: bool
+      WifiInternet: bool
+      /// The interface metric of the cable.
+      UsbMetric: InterfaceMetric
+      /// Cable and Wi-Fi are in the same IPv4 subnet.
+      SameSubnet: bool }
 
     member truth.IcsOn: bool =
         not (List.isEmpty truth.IcsPublic && List.isEmpty truth.IcsPrivate)

@@ -119,6 +119,14 @@ type World(startUptime: float) =
             w.Private <- [ privateName ]
             Ok()
 
+        // The probe is off in this run: these are never called.
+        member w.Probe names =
+            names |> List.map (fun name -> name, ProbeNotSent "not simulated")
+
+        member w.ShareIPv4Subnet(_, _) = true
+        member w.ReadInterfaceMetric _ = Ok AutomaticMetric
+        member w.SetInterfaceMetric(_, _) = Ok()
+
         member w.DisableIcsRaw() =
             let changed = List.distinct (w.Public @ w.Private)
             w.Op(sprintf "DisableIcsRaw [%s]" (String.Join(",", changed)))

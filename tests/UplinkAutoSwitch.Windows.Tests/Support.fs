@@ -148,7 +148,8 @@ let forbiddenActions: SystemActions =
       EnableAdapter = (fun _ -> forbidden "EnableAdapter")
       RestartAdapter = (fun _ -> forbidden "RestartAdapter")
       StartWlanService = (fun () -> forbidden "StartWlanService")
-      WlanConnect = (fun _ -> forbidden "WlanConnect") }
+      WlanConnect = (fun _ -> forbidden "WlanConnect")
+      SetInterfaceMetric = (fun _ -> forbidden "SetInterfaceMetric") }
 
 /// ICS sessions that fail the test when they are called.
 let forbiddenSessions: IcsSessions =

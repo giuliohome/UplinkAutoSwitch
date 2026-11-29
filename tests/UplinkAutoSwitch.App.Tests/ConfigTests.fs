@@ -175,7 +175,14 @@ let ``every key overridden gives exactly those settings`` () =
             "StateLogIntervalSeconds": 65,
             "IcsStateLogIntervalSeconds": 604,
             "PipeName": "OtherPipe",
-            "AllowedUserSids": [ "S-1-5-21-1111111111-2222222222-3333333333-1001", "S-1-5-21-1111111111-2222222222-3333333333-1002" ]
+            "AllowedUserSids": [ "S-1-5-21-1111111111-2222222222-3333333333-1001", "S-1-5-21-1111111111-2222222222-3333333333-1002" ],
+            "ProbeEnabled": true,
+            "ProbeTargets": [ "9.9.9.9:53" ],
+            "ProbeIntervalSeconds": 12,
+            "ProbeTimeoutSeconds": 4,
+            "ProbeFailCount": 4,
+            "ProbeRecoverCount": 5,
+            "DemotedMetric": 8000
           },
           "LogDirectory": "D:\\Logs\\Uplink"
         }
@@ -212,7 +219,14 @@ let ``every key overridden gives exactly those settings`` () =
           StateLogIntervalSeconds = 65.0
           IcsStateLogIntervalSeconds = 604.0
           PipeName = "OtherPipe"
-          AllowedUserSids = [ userOne; userTwo ] }
+          AllowedUserSids = [ userOne; userTwo ]
+          ProbeEnabled = true
+          ProbeTargets = [ "9.9.9.9:53" ]
+          ProbeIntervalSeconds = 12.0
+          ProbeTimeoutSeconds = 4.0
+          ProbeFailCount = 4
+          ProbeRecoverCount = 5
+          DemotedMetric = 8000 }
 
     let config = parsed json
     Assert.Equal(expected, config.Settings)
@@ -235,7 +249,14 @@ let ``one key alone changes its field and no other`` () =
           "DisableIcsOnSystemShutdown", "true"
           "LegacyLogPath", "\"D:\\\\old.log\""
           "PipeName", "\"OtherPipe\""
-          "AllowedUserSids", sprintf "[\"%s\"]" userOne ]
+          "AllowedUserSids", sprintf "[\"%s\"]" userOne
+          "ProbeEnabled", "true"
+          "ProbeTargets", "[\"9.9.9.9:53\"]"
+          // Less than ProbeIntervalSeconds, as the settings ask.
+          "ProbeTimeoutSeconds", "2.5"
+          "ProbeFailCount", "7"
+          "ProbeRecoverCount", "7"
+          "DemotedMetric", "7000" ]
         |> Map.ofList
 
     for key in Config.keys do
