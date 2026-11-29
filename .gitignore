@@ -1,0 +1,11 @@
+# Build and publish output
+bin/
+obj/
+publish/
+artifacts/
+TestResults/
+*.user
+.vs/
+
+# Logs
+*.log

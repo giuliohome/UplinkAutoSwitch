@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>UplinkAutoSwitch.Testing</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="TestSettings.fs" />
+    <Compile Include="Trace.fs" />
+    <Compile Include="FakeWorld.fs" />
+    <Compile Include="Sim.fs" />
+    <Compile Include="Model.fs" />
+    <Compile Include="Invariants.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+  </ItemGroup>
+
+</Project>

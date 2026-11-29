@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The invented PC of the tests: one file, shared with the other test projects. -->
+    <Compile Include="..\UplinkAutoSwitch.Testing\TestSettings.fs" Link="TestSettings.fs" />
+    <Compile Include="Support.fs" />
+    <Compile Include="ErrorsTests.fs" />
+    <Compile Include="FileLogTests.fs" />
+    <Compile Include="OperationGateTests.fs" />
+    <Compile Include="IpHlpTests.fs" />
+    <Compile Include="GatewayTests.fs" />
+    <Compile Include="CfgMgrTests.fs" />
+    <Compile Include="WmiTests.fs" />
+    <Compile Include="ProcTests.fs" />
+    <Compile Include="WlanParserTests.fs" />
+    <Compile Include="ComLateTests.fs" />
+    <Compile Include="IcsOpsTests.fs" />
+    <Compile Include="IcsComTests.fs" />
+    <Compile Include="IcsPortTests.fs" />
+    <Compile Include="MarkerStoreTests.fs" />
+    <Compile Include="LegacyTests.fs" />
+    <Compile Include="WindowsPortsTests.fs" />
+    <Compile Include="SmokeTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Windows\UplinkAutoSwitch.Windows.fsproj" />
+  </ItemGroup>
+
+</Project>

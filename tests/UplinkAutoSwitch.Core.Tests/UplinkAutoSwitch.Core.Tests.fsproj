@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Support.fs" />
+    <Compile Include="InvariantCheckerTests.fs" />
+    <Compile Include="ShutdownAndCableTests.fs" />
+    <Compile Include="DecideTests.fs" />
+    <Compile Include="AttemptsTests.fs" />
+    <Compile Include="ProtocolTests.fs" />
+    <Compile Include="SettingsTests.fs" />
+    <Compile Include="WifiTests.fs" />
+    <Compile Include="WifiReleaseTests.fs" />
+    <Compile Include="IcsRulesTests.fs" />
+    <Compile Include="BootRepairTests.fs" />
+    <Compile Include="ShutdownTests.fs" />
+    <Compile Include="ManualCommandTests.fs" />
+    <Compile Include="MarkerTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\UplinkAutoSwitch.Testing\UplinkAutoSwitch.Testing.fsproj" />
+  </ItemGroup>
+
+</Project>

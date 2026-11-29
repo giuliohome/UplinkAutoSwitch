@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The executable of the service: UplinkAutoSwitch.exe. Framework-dependent, as DnsAutoSwitch.
+       TargetFramework, Version and the warning settings come from Directory.Build.props. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>UplinkAutoSwitch</AssemblyName>
+    <RootNamespace>UplinkAutoSwitch.App</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <IsPackable>false</IsPackable>
+    <Description>Windows service that keeps the Wi-Fi as a reserve for the wired uplink and is the only component that changes Internet Connection Sharing.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Version.fs" />
+    <Compile Include="Config.fs" />
+    <Compile Include="Security.fs" />
+    <Compile Include="SystemAccess.fs" />
+    <Compile Include="CommandLine.fs" />
+    <Compile Include="Environment.fs" />
+    <Compile Include="Client.fs" />
+    <Compile Include="Install.fs" />
+    <Compile Include="Check.fs" />
+    <Compile Include="ServiceCore.fs" />
+    <Compile Include="ServiceHost.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only the sample is shipped: an update must never overwrite the owner's appsettings.json. -->
+    <Content Include="appsettings.sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UplinkAutoSwitch.App.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\UplinkAutoSwitch.Ipc\UplinkAutoSwitch.Ipc.fsproj" />
+    <ProjectReference Include="..\UplinkAutoSwitch.Windows\UplinkAutoSwitch.Windows.fsproj" />
+  </ItemGroup>
+
+</Project>

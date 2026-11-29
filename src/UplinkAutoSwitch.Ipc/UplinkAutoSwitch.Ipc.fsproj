@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>UplinkAutoSwitch.Ipc</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Native.fs" />
+    <Compile Include="LineReader.fs" />
+    <Compile Include="PipeAccess.fs" />
+    <Compile Include="PipeServer.fs" />
+    <Compile Include="PipeClient.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UplinkAutoSwitch.Ipc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+  </ItemGroup>
+
+</Project>

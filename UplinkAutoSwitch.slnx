@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/UplinkAutoSwitch.Core/UplinkAutoSwitch.Core.fsproj" />
+    <Project Path="src/UplinkAutoSwitch.Ipc/UplinkAutoSwitch.Ipc.fsproj" />
+    <Project Path="src/UplinkAutoSwitch.Windows/UplinkAutoSwitch.Windows.fsproj" />
+    <Project Path="src/UplinkAutoSwitch/UplinkAutoSwitch.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/UplinkAutoSwitch.Testing/UplinkAutoSwitch.Testing.fsproj" />
+    <Project Path="tests/UplinkAutoSwitch.Core.Tests/UplinkAutoSwitch.Core.Tests.fsproj" />
+    <Project Path="tests/UplinkAutoSwitch.Ipc.Tests/UplinkAutoSwitch.Ipc.Tests.fsproj" />
+    <Project Path="tests/UplinkAutoSwitch.Windows.Tests/UplinkAutoSwitch.Windows.Tests.fsproj" />
+    <Project Path="tests/UplinkAutoSwitch.App.Tests/UplinkAutoSwitch.App.Tests.fsproj" />
+    <Project Path="tests/UplinkAutoSwitch.E2E/UplinkAutoSwitch.E2E.fsproj" />
+  </Folder>
+</Solution>

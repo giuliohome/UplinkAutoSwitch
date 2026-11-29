@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>UplinkAutoSwitch.Windows</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Errors.fs" />
+    <Compile Include="FileLog.fs" />
+    <Compile Include="OperationGate.fs" />
+    <Compile Include="Uptime.fs" />
+    <Compile Include="IpHlp.fs" />
+    <Compile Include="Gateway.fs" />
+    <Compile Include="CfgMgr.fs" />
+    <Compile Include="Wmi.fs" />
+    <Compile Include="Proc.fs" />
+    <Compile Include="Wlan.fs" />
+    <Compile Include="ComLate.fs" />
+    <Compile Include="IcsOps.fs" />
+    <Compile Include="IcsCom.fs" />
+    <Compile Include="IcsPort.fs" />
+    <Compile Include="Markers.fs" />
+    <Compile Include="Legacy.fs" />
+    <Compile Include="WindowsPorts.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.2" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

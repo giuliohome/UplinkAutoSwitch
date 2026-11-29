@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- End-to-end run: the real engine, engine thread and pipe server over a simulated PC, driven by
+       the real scripts and the real UplinkAutoSwitch.exe. A console program, not a test framework:
+       dotnet run -c Release, then the options scripts and exe  (see ../../README.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>UplinkAutoSwitch.E2E</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The invented PC of the tests: one file, shared with the other test projects. -->
+    <Compile Include="..\UplinkAutoSwitch.Testing\TestSettings.fs" Link="TestSettings.fs" />
+    <Compile Include="World.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="ps\Drive-PreShutdown.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ps\Drive-IcsWrapper.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Ipc\UplinkAutoSwitch.Ipc.fsproj" />
+  </ItemGroup>
+
+</Project>

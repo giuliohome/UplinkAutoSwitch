@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The invented PC of the tests: one file, shared with the other test projects. -->
+    <Compile Include="..\UplinkAutoSwitch.Testing\TestSettings.fs" Link="TestSettings.fs" />
+    <Compile Include="Support.fs" />
+    <Compile Include="TestAssembly.fs" />
+    <Compile Include="CommandLineTests.fs" />
+    <Compile Include="ConfigTests.fs" />
+    <Compile Include="ClientOutputTests.fs" />
+    <Compile Include="ClientTests.fs" />
+    <Compile Include="ClientProcessTests.fs" />
+    <Compile Include="WrapperScriptTests.fs" />
+    <Compile Include="InstallTests.fs" />
+    <Compile Include="UninstallTests.fs" />
+    <Compile Include="CheckTests.fs" />
+    <Compile Include="ProgramTests.fs" />
+    <Compile Include="ServiceCoreTests.fs" />
+    <Compile Include="ServiceHostTests.fs" />
+    <Compile Include="SecurityTests.fs" />
+    <Compile Include="SystemTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The scripts that start the executable (read here, never changed) and the driver that
+         calls their functions: both run from the output folder of the tests. -->
+    <None Include="../../scripts/SetICS.ps1" Link="scripts/SetICS.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../scripts/UnsetICS.ps1" Link="scripts/UnsetICS.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="ps/*.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The executable project: its code is tested in process, and the built UplinkAutoSwitch.exe,
+         which lands in the output folder of the tests, is started as a child process (only ever
+         with a random pipe name, or with help, version or check). -->
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch\UplinkAutoSwitch.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Ipc\UplinkAutoSwitch.Ipc.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Windows\UplinkAutoSwitch.Windows.fsproj" />
+  </ItemGroup>
+
+</Project>

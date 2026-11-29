@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The invented PC of the tests: one file, shared with the other test projects. -->
+    <Compile Include="..\UplinkAutoSwitch.Testing\TestSettings.fs" Link="TestSettings.fs" />
+    <Compile Include="Support.fs" />
+    <Compile Include="TestAssembly.fs" />
+    <Compile Include="LineReaderTests.fs" />
+    <Compile Include="RoundTripTests.fs" />
+    <Compile Include="SessionEndTests.fs" />
+    <Compile Include="OrderingTests.fs" />
+    <Compile Include="LineHandlingTests.fs" />
+    <Compile Include="LimitsTests.fs" />
+    <Compile Include="AccessTests.fs" />
+    <Compile Include="HandlerFailureTests.fs" />
+    <Compile Include="StopTests.fs" />
+    <Compile Include="ClientTests.fs" />
+    <Compile Include="PowerShellClientTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Windows PowerShell 5.1 client and its test driver run from the output folder. -->
+    <None Include="ps\*.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Core\UplinkAutoSwitch.Core.fsproj" />
+    <ProjectReference Include="..\..\src\UplinkAutoSwitch.Ipc\UplinkAutoSwitch.Ipc.fsproj" />
+  </ItemGroup>
+
+</Project>

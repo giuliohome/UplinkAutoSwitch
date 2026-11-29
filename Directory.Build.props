@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- Shared by every project of UplinkAutoSwitch. Same choices as DnsAutoSwitch, plus warnings as errors:
+       an incomplete match on a state type must break the build. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>1.0.0</Version>
+    <Authors>Giulio</Authors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>
